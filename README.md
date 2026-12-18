@@ -6,6 +6,28 @@
 
 ---
 
+## 演示视频与界面一览
+
+[![点击播放完整演示视频 · 4 分 13 秒 / 17 段 / 中文男声讲解](screenshots/00_演示视频封面.jpg)](https://github.com/yuanyunjia2020/pcb-erp-ai-console-YJ/blob/main/demo/CU-TRACE_完整演示_配音.mp4)
+
+> 封面由视频的 4 张真实关键帧拼成。视频为 **LIVE 模式真实调 API** 录制：先讲平台定位与受众，
+> 再逐个模块演示「能做什么」。也可直接 [下载 MP4](demo/CU-TRACE_完整演示_配音.mp4)
+> 或查看 [解说稿](docs/16_演示视频解说稿.md)。
+
+**界面总览 · CU-TRACE 铜蚀刻控制台**
+
+![控制台总览](screenshots/01_控制台总览.png)
+
+| 问数沙箱：真实单据号 + 可回查 SQL + 依据等级 | 智能体：LLM 中文结论与可观测 trace |
+|---|---|
+| ![问数沙箱](screenshots/02_问数沙箱_可回查SQL.png) | ![智能体叙述与 Trace](screenshots/03_智能体叙述与Trace.png) |
+
+**受控写回与作者署名**
+
+![受控写回与署名](screenshots/04_受控写回与署名.png)
+
+---
+
 ## 一、最终成果
 
 | 能力 | 实现 | 可演示效果 |
@@ -66,10 +88,11 @@ uvicorn application.main:app --host 127.0.0.1 --port 8787
 # 7) 一键复现（离线默认，保证零额度依赖）
 bash scripts/verify.sh
 
-# 8) 录制 LIVE 模式完整演示视频（真实调 API，14 步，带中文步骤字幕）
+# 8) 录制 LIVE 模式完整演示视频（真实调 API，17 段字幕，按旁白时长停留）
 "$PY" scripts/record_demo.py
-# 预期：VIDEO_OK ... demo/CU-TRACE_完整演示.webm（约 90s / 1600x1000 / 25fps）
+# 预期：VIDEO_OK ... demo/CU-TRACE_完整演示.webm（约 4 分 13 秒 / 1600x1000 / 25fps）
 # 需先起服务（第 3 步）；首次运行需 python -m playwright install ffmpeg（仅装到 playwright 本地目录）
+# 脚本同时输出 demo/_raw/steps.json（每步时间戳），供第 9 条对齐旁白
 
 # 9) 给演示视频加中文讲解旁白（按每步时间戳对齐，输出 webm + mp4）
 "$PY" -m pip install edge-tts imageio-ffmpeg
@@ -167,4 +190,5 @@ curl -s -X POST http://127.0.0.1:8787/api/ask \
 | `docs/08` | 前端与交互规格（含「CU-TRACE 铜蚀刻控制台」工业 HMI 设计方向、token 表、英雄区与合规清单） |
 | `docs/15` | 测试与验收报告、修掉的缺陷、已知限制 |
 | `docs/16` | 演示视频解说稿（男声、先讲平台定位与受众、再逐功能说明「能做什么」） |
+| `docs/17` | 上传 GitHub 清单（上传范围、排除项、凭据安全复核） |
 | 差距清单 | 进度对齐主载体，G1~G10 全部关闭 |
