@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0E1419">
+<title>CU-TRACE / 铜蚀刻控制台 · PCB·PCBA ERP 智能中枢</title>
+<style>
+:root{
+  color-scheme:dark;
+  /* ── 工业 HMI token：石墨金属层次 + 琥珀信号 + 示波青 ── */
+  --bg:#0E1419; --panel:#141D24; --panel2:#1B262F; --sunk:#0A1015;
+  --line:#27353F; --line2:#1E2A33; --grid:rgba(126,166,186,.05);
+  --ink:#E9F0F4; --ink2:#95A9B6; --ink3:#5F7684;
+  --signal:#F0A83C; --signal-dk:#B9771F; --signal-soft:rgba(240,168,60,.11);
+  --cyan:#4FD0C0; --cyan-soft:rgba(79,208,192,.11);
+  --ok:#4FC08A; --warn:#E0A33E; --danger:#E8635A;
+  /* 兼容别名（JS 内联 style 与既有引用依赖，勿删） */
+  --accent:#F0A83C; --accent2:#4FD0C0; --copper:#F0A83C; --mask:#4FD0C0;
+  --muted:#95A9B6; --panel-alt:#1B262F; --line-alt:#27353F; --text:#E9F0F4;
+  --mono:ui-monospace,'SFMono-Regular','Cascadia Code',Consolas,'Liberation Mono',Menlo,monospace;
+  --sans:system-ui,-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{overscroll-behavior:none}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.6;
+  -webkit-tap-highlight-color:transparent;overflow-x:hidden;touch-action:manipulation}
+:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+button,input,select{font-family:inherit}
+button{cursor:pointer;touch-action:manipulation}
+a{color:var(--cyan)}
+.skip{position:absolute;left:-9999px;top:0;background:var(--signal);color:#14100A;padding:9px 14px;z-index:99;border-radius:1px;font:600 12px var(--mono)}
+.skip:focus{left:12px;top:12px}
+.app{display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);min-height:100vh}
+
+/* ── 顶栏：金属拉丝条 + 琥珀上沿 + 状态灯 ── */
+header{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:13px 24px;
+  background:linear-gradient(180deg,#18242D,#111A21);border-bottom:1px solid var(--line);border-top:2px solid var(--signal)}
+.trace-mark{flex:none;width:60px;height:42px}
+.brand h1{font:700 15px/1.3 var(--sans);letter-spacing:.2px}
+.brand h1 em{font-style:normal;color:var(--signal);font-family:var(--mono);letter-spacing:1px}
+.brand p{font:10.5px var(--mono);color:var(--ink3);margin-top:3px;letter-spacing:.5px}
+.hspace{flex:1}
+.badge{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:1px;font:10.5px var(--mono);
+  border:1px solid var(--line);background:var(--sunk);color:var(--ink2);white-space:nowrap;letter-spacing:.4px}
+.badge b{color:var(--ink);font-weight:700}
+.badge.live{border-color:rgba(79,192,138,.45);color:var(--ok);background:rgba(79,192,138,.08)}
+.badge.demo{border-color:rgba(240,168,60,.45);color:var(--signal);background:var(--signal-soft)}
+.led{width:7px;height:7px;border-radius:50%;flex:none;background:currentColor;box-shadow:0 0 7px currentColor;animation:blink 2.6s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.42}}
+select{background-color:var(--sunk);color:var(--ink);border:1px solid var(--line);border-radius:1px;
+  padding:4px 7px;font:11.5px var(--mono)}
+select:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+
+/* ── 侧栏：设备机架 / 模块编号 ── */
+aside{background:linear-gradient(180deg,#101920,#0D151C);color:var(--ink2);border-right:1px solid var(--line);
+  padding:20px 12px 16px;display:flex;flex-direction:column;gap:3px}
+.navlabel{font:10px var(--mono);letter-spacing:1.6px;color:var(--ink3);padding:2px 12px 13px;text-transform:uppercase}
+.nav{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 11px;border-radius:1px;
+  color:var(--ink2);font-size:13px;background:transparent;border:1px solid transparent;border-left:2px solid transparent;
+  transition:color .14s,background-color .14s,border-color .14s}
+.nav .n{font:10px var(--mono);color:var(--ink3);letter-spacing:.5px;flex:none;width:17px}
+.nav .dot{width:5px;height:5px;border:1px solid var(--ink3);flex:none;border-radius:50%;margin-left:auto}
+.nav:hover{background:rgba(126,166,186,.07);color:var(--ink)}
+.nav.on{background:var(--signal-soft);color:var(--signal);border-left-color:var(--signal);font-weight:650}
+.nav.on .n{color:var(--signal)}
+.nav.on .dot{background:var(--signal);border-color:var(--signal);box-shadow:0 0 6px var(--signal)}
+.sidefoot{margin-top:auto;border-top:1px solid var(--line);padding-top:14px}
+.rule{font:10.5px/1.75 var(--mono);line-height:1.75;color:var(--ink2);background:var(--sunk);
+  border:1px solid var(--line);border-left:2px solid var(--signal);border-radius:0 1px 1px 0;padding:10px 11px;overflow-wrap:break-word}
+.rule b{color:var(--signal);display:block;margin-bottom:5px;font:700 10px var(--mono);letter-spacing:1px;text-transform:uppercase}
+.rack{font:9.5px var(--mono);color:var(--ink3);letter-spacing:.8px;padding:11px 12px 0;text-transform:uppercase}
+
+/* ── 主区：工程网格 ── */
+main{padding:24px 28px 48px;max-width:1320px;width:100%;min-width:0;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:26px 26px}
+main:focus{outline:none}
+.view{display:none}.view.on{display:block;animation:viewIn .22s ease-out both}
+@keyframes viewIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+
+/* ── 英雄区：产线总览仪表 ── */
+.hero{position:relative;border:1px solid var(--line);border-radius:2px;margin-bottom:22px;overflow:hidden;
+  background:linear-gradient(135deg,#17242E 0%,#101922 55%,#0E161D 100%)}
+.hero::before{content:'';position:absolute;inset:0;pointer-events:none;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:22px 22px}
+.hero::after{content:'';position:absolute;right:-70px;top:-90px;width:340px;height:340px;pointer-events:none;
+  background:radial-gradient(circle,rgba(240,168,60,.09),transparent 68%)}
+.hero-top{position:relative;display:flex;align-items:center;gap:11px;padding:9px 16px;border-bottom:1px solid var(--line);
+  font:10px var(--mono);letter-spacing:1.4px;color:var(--ink2);text-transform:uppercase;background:rgba(10,16,21,.35)}
+.hero-top .ht{color:var(--signal);font-weight:700}
+.hero-top .hsp{flex:1}
+.hero-top .hst{color:var(--ink3);font-size:9.5px}
+.hero-body{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 340px}
+.hero-l{padding:20px 22px 22px;min-width:0}
+.hero-l h2{font-size:23px;font-weight:750;letter-spacing:-.3px;line-height:1.25}
+.hero-l h2 span{color:var(--signal)}
+.hero-l .sub{font:11px var(--mono);color:var(--ink3);letter-spacing:.6px;margin-top:7px;text-transform:uppercase}
+.hero-l .desc{font-size:12px;color:var(--ink2);margin-top:11px;max-width:62ch;line-height:1.7}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);margin-top:18px;background:rgba(10,16,21,.4)}
+.kpi{padding:12px 14px;border-right:1px solid var(--line);position:relative}
+.kpi:last-child{border-right:0}
+.kpi .n{font:700 30px/1 var(--mono);color:var(--signal);font-variant-numeric:tabular-nums;letter-spacing:-1px}
+.kpi .n small{font-size:12px;color:var(--ink3);font-weight:400;letter-spacing:0;margin-left:3px}
+.kpi .l{font:9.5px var(--mono);letter-spacing:1px;color:var(--ink3);margin-top:8px;text-transform:uppercase}
+.kpi .l b{display:block;color:var(--ink2);font-weight:600;letter-spacing:.2px;margin-top:2px;text-transform:none;font-size:10.5px}
+.hero-r{border-left:1px solid var(--line);padding:8px 10px;background:rgba(8,13,18,.5);position:relative;display:flex;flex-direction:column}
+.hero-r .cap{font:9px var(--mono);letter-spacing:1.2px;color:var(--ink3);text-transform:uppercase;padding:0 3px 4px;display:flex;justify-content:space-between}
+.hero-r svg{width:100%;height:auto;display:block}
+.statusbar{position:relative;display:flex;flex-wrap:wrap;border-top:1px solid var(--line);background:rgba(8,13,18,.4)}
+.statusbar div{padding:7px 14px;border-right:1px solid var(--line);font:9.5px var(--mono);color:var(--ink3);letter-spacing:.6px;text-transform:uppercase;white-space:nowrap}
+.statusbar b{color:var(--ink);font-weight:600;letter-spacing:.2px}
+.statusbar .v-ok{color:var(--ok)}
+.statusbar .v-off{color:var(--ink2)}
+
+/* ── 模块头（内容整改：工程编号 + 中英代号） ── */
+.mh{margin-bottom:18px;border-bottom:1px solid var(--line);padding-bottom:13px;scroll-margin-top:16px}
+.mh .mk{font:10.5px var(--mono);letter-spacing:1.6px;color:var(--signal);text-transform:uppercase}
+.mh .mk i{font-style:normal;color:var(--ink3);margin:0 7px}
+.mh h2{font-size:20px;font-weight:720;letter-spacing:-.2px;margin-top:5px}
+.mh p{color:var(--ink2);font-size:12px;margin-top:5px;max-width:80ch}
+
+/* ── 卡片：模块边缘 + 顶部信号线 ── */
+.card{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:2px;padding:18px;margin-bottom:14px}
+.card::before{content:'';position:absolute;left:-1px;top:-1px;width:38px;height:2px;background:var(--signal)}
+.card h3{font-size:13px;font-weight:680;margin-bottom:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;text-wrap:pretty}
+.hint{color:var(--ink3);font-size:11.5px;overflow-wrap:break-word;line-height:1.7}
+.hint b{color:var(--ink2)}
+/* 表单 */
+.inputrow{display:flex;gap:9px;min-width:0}
+input[type=text]{flex:1;min-width:0;background:var(--sunk);border:1px solid var(--line);border-radius:1px;
+  color:var(--ink);padding:10px 13px;font:12.5px var(--mono)}
+input[type=text]::placeholder{color:var(--ink3)}
+input[type=text]:focus-visible{outline:2px solid var(--signal);outline-offset:1px}
+button.primary{background:var(--signal);color:#17110A;border:1px solid var(--signal);border-radius:1px;
+  padding:10px 20px;font:700 12px var(--mono);letter-spacing:.6px;white-space:nowrap;transition:background-color .14s}
+button.primary:hover{background:#FFBE5A;border-color:#FFBE5A}
+button.primary:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+button.primary:disabled{opacity:.55;cursor:progress}
+button.ghost{background:transparent;border:1px solid var(--line);border-radius:1px;color:var(--ink2);
+  font:11.5px var(--mono);padding:7px 13px;transition:border-color .14s,color .14s,background-color .14s}
+button.ghost:hover{color:var(--signal);border-color:var(--signal);background:var(--signal-soft)}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.chip{font:11px var(--mono);color:var(--ink2);background:transparent;border:1px solid var(--line);
+  border-radius:1px;padding:5px 10px;transition:color .14s,border-color .14s,background-color .14s}
+.chip:hover{color:var(--signal);border-color:var(--signal);background:var(--signal-soft)}
+/* 结果 */
+.answer{border-left:2px solid var(--cyan);background:var(--panel2);padding:11px 14px;border-radius:0 1px 1px 0;
+  margin-bottom:13px;font-size:12.5px;overflow-wrap:break-word;line-height:1.75}
+.meta{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}
+.tag{font:10px var(--mono);font-variant-numeric:tabular-nums;padding:3px 8px;border-radius:1px;
+  background:transparent;border:1px solid var(--line);color:var(--ink2);white-space:nowrap;letter-spacing:.3px}
+.tag.e1{border-color:rgba(79,192,138,.5);color:var(--ok);background:rgba(79,192,138,.08)}
+.tag.e2{border-color:rgba(79,208,192,.5);color:var(--cyan);background:var(--cyan-soft)}
+.tag.e3{border-color:rgba(240,168,60,.5);color:var(--signal);background:var(--signal-soft)}
+.tag.warn{border-color:rgba(232,99,90,.5);color:var(--danger);background:rgba(232,99,90,.08)}
+.sql{font:11.5px/1.75 var(--mono);background:var(--sunk);border:1px solid var(--line);border-left:2px solid var(--signal);border-radius:1px;
+  padding:12px;color:#F0C98A;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+th{text-align:left;color:var(--ink2);font:10px var(--mono);font-weight:600;letter-spacing:.8px;text-transform:uppercase;padding:9px 11px;
+  border-bottom:1px solid var(--line);background:var(--panel2)}
+td{padding:8px 11px;border-bottom:1px solid var(--line2);color:var(--ink);font:11.5px var(--mono);overflow-wrap:anywhere}
+tbody tr:hover td{background:rgba(240,168,60,.055)}
+.tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:1px}
+.srcline{font:11px/1.7 var(--mono);color:var(--ink2);padding:5px 0;border-bottom:1px dashed var(--line2);overflow-wrap:anywhere}
+.srcline span{color:var(--cyan)}
+/* 报告卡 */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:10px;margin-bottom:16px}
+.rcard{background:var(--panel);border:1px solid var(--line);border-top:2px solid var(--line2);border-radius:1px;
+  padding:14px;text-align:left;transition:border-color .14s,background-color .14s}
+.rcard:hover{border-top-color:var(--signal);border-color:var(--signal);background:var(--signal-soft)}
+.rcard .k{font:9.5px var(--mono);color:var(--signal);letter-spacing:1px;text-transform:uppercase}
+.rcard .t{font-size:13.5px;font-weight:680;margin:7px 0 5px;color:var(--ink)}
+.rcard .d{font:10.5px var(--mono);color:var(--ink3);line-height:1.7}
+.sec{border:1px solid var(--line);border-radius:1px;padding:14px;margin-bottom:10px;background:var(--panel2)}
+.sec .st{font-size:12.5px;font-weight:680;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sec .sn{font-size:12px;color:var(--ink2);margin:8px 0;overflow-wrap:break-word;line-height:1.75}
+.degrade{background:rgba(224,163,62,.09);border:1px solid rgba(224,163,62,.35);color:#EBC384;font:11.5px/1.7 var(--mono);
+  padding:8px 11px;border-radius:1px;margin-top:8px;overflow-wrap:break-word}
+/* chat */
+.chatbox{height:330px;overflow-y:auto;overscroll-behavior:contain;padding:6px 2px 14px}
+.msg{margin-bottom:14px;display:flex;gap:10px}
+.msg .av{width:27px;height:27px;border-radius:1px;background:var(--cyan-soft);border:1px solid rgba(79,208,192,.4);display:grid;place-items:center;
+  font:10px var(--mono);flex:none;color:var(--cyan)}
+.msg.user .av{background:var(--signal-soft);border-color:rgba(240,168,60,.45);color:var(--signal)}
+.msg .bub{background:var(--panel2);border:1px solid var(--line);border-radius:1px;padding:10px 13px;
+  font-size:12.5px;max-width:88%;min-width:0;overflow-wrap:anywhere;line-height:1.75}
+.msg.user .bub{background:var(--signal-soft);border-color:rgba(240,168,60,.28)}
+.trace{font:10px var(--mono);color:var(--cyan);margin-top:8px;padding-top:7px;border-top:1px dashed var(--line);overflow-wrap:anywhere}
+/* 对账读数 */
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.kv div{background:var(--panel2);border:1px solid var(--line);border-radius:1px;padding:11px 13px}
+.kv .l{font:9.5px var(--mono);color:var(--ink3);letter-spacing:.6px;text-transform:uppercase}
+.kv .v{font:700 21px var(--mono);font-variant-numeric:tabular-nums;color:var(--signal);margin-top:5px}
+.foot{color:var(--ink3);font:10px var(--mono);text-align:center;padding-top:20px;border-top:1px solid var(--line);margin-top:26px;letter-spacing:.4px}
+.spin{color:var(--ink2);font:11.5px var(--mono);padding:16px;letter-spacing:.5px}
+
+/* 走线信号流（尊重 reduced-motion） */
+.flowline{stroke-dasharray:4 12;animation:flow 2.6s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-64}}
+@media(max-width:900px){
+  .hero-body{grid-template-columns:1fr}
+  .hero-r{border-left:0;border-top:1px solid var(--line)}
+}
+@media(max-width:820px){
+  .app{grid-template-columns:1fr;grid-template-rows:auto auto minmax(0,1fr)}
+  header{flex-wrap:wrap;padding:12px 16px;gap:10px}
+  aside{flex-direction:row;flex-wrap:wrap;gap:5px;padding:10px 12px;border-right:0;border-bottom:1px solid var(--line)}
+  .navlabel,.sidefoot,.rack,.nav .n,.nav .dot{display:none}
+  .nav{width:auto;padding:7px 11px;border-left:0;border-bottom:2px solid transparent}
+  .nav.on{border-bottom-color:var(--signal)}
+  main{padding:18px 14px 40px}
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .kpi:nth-child(2){border-right:0}
+  .kpi:nth-child(-n+2){border-bottom:1px solid var(--line)}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.flowdot{display:none}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到主内容</a>
+<div class="app">
+  <header>
+    <svg class="trace-mark" viewBox="0 0 60 42" fill="none" role="img" aria-label="铜箔走线标识">
+      <path d="M3 34h16l8-8h13l7-7h11" stroke="#F0A83C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M3 13h11l6 6h12" stroke="#4FD0C0" stroke-width="1.2" stroke-linecap="round" opacity=".55"/>
+      <circle cx="3" cy="34" r="3.4" fill="#101820" stroke="#F0A83C" stroke-width="1.7"/>
+      <circle cx="58" cy="19" r="3.4" fill="#F0A83C"/>
+      <circle cx="19" cy="19" r="2.3" fill="#4FD0C0" opacity=".7"/>
+      <circle cx="3" cy="13" r="2" fill="#4FD0C0" opacity=".6"/>
+      <path d="M34 39h12" stroke="#27353F" stroke-width="1.2"/>
+      <circle cx="27" cy="26" r="1.4" fill="#F0A83C"/>
+    </svg>
+    <div class="brand">
+      <h1><em>CU-TRACE</em> / 铜蚀刻控制台</h1>
+      <p>PCB·PCBA ERP 智能中枢　·　ERPNext v16.63.0　·　BUILD B+</p>
+    </div>
+    <div class="hspace"></div>
+    <span class="badge" id="modeBadge" aria-live="polite">连接中…</span>
+    <span class="badge">只读沙箱 <b>ON</b></span>
+    <span class="badge">作者：袁云佳</span>
+    <label class="badge" for="roleSel">角色 <select id="roleSel" name="role" aria-label="切换演示角色" onchange="onRole()">
+      <option value="demo-manager">Manager</option>
+      <option value="demo-sales">Sales</option>
+      <option value="demo-quality">Quality</option>
+      <option value="demo-prod">Production</option>
+    </select></label>
+  </header>
+
+  <aside>
+    <p class="navlabel">// 控制台模块</p>
+    <nav role="tablist" aria-label="工作台视图">
+      <button type="button" class="nav on" id="tab-ask" role="tab" aria-selected="true" aria-controls="v-ask" data-v="ask"><span class="n" aria-hidden="true">01</span>问数沙箱<span class="dot" aria-hidden="true"></span></button>
+      <button type="button" class="nav" id="tab-report" role="tab" aria-selected="false" aria-controls="v-report" data-v="report"><span class="n" aria-hidden="true">02</span>智能报告<span class="dot" aria-hidden="true"></span></button>
+      <button type="button" class="nav" id="tab-agent" role="tab" aria-selected="false" aria-controls="v-agent" data-v="agent"><span class="n" aria-hidden="true">03</span>Agent 对话<span class="dot" aria-hidden="true"></span></button>
+      <button type="button" class="nav" id="tab-knowledge" role="tab" aria-selected="false" aria-controls="v-knowledge" data-v="knowledge"><span class="n" aria-hidden="true">04</span>工艺知识<span class="dot" aria-hidden="true"></span></button>
+      <button type="button" class="nav" id="tab-sync" role="tab" aria-selected="false" aria-controls="v-sync" data-v="sync"><span class="n" aria-hidden="true">05</span>数据对账<span class="dot" aria-hidden="true"></span></button>
+      <button type="button" class="nav" id="tab-draft" role="tab" aria-selected="false" aria-controls="v-draft" data-v="draft"><span class="n" aria-hidden="true">06</span>写回草稿<span class="dot" aria-hidden="true"></span></button>
+    </nav>
+    <div class="sidefoot">
+      <div class="rule"><b>// 服务端边界</b>身份与数据范围判定只由后端执行；越权、只读、写回开关均不在提示词 / 画布中。</div>
+    </div>
+    <p class="rack">RACK 01 · READ-ONLY REPLICA</p>
+  </aside>
+
+  <main id="main" tabindex="-1">
+    <!-- 产线总览仪表（常驻，真值驱动） -->
+    <section class="hero" aria-label="产线总览仪表">
+      <div class="hero-top">
+        <span class="led ok" id="heroLed" aria-hidden="true"></span>
+        <span class="ht">SYSTEM OVERVIEW</span><span>产线智能中枢</span>
+        <span class="hsp"></span>
+        <span class="hst" id="heroStamp">—</span>
+      </div>
+      <div class="hero-body">
+        <div class="hero-l">
+          <h2>让存量 ERP <span>开口说话</span></h2>
+          <div class="sub">// AI MIDDLE LAYER · READ-ONLY FIRST · CONTROLLED WRITEBACK</div>
+          <p class="desc">不改造、不替换 ERPNext，以只读中台外挂接入。自然语言问数 → 参数化 SQL 沙箱 → 可回查结论；自研 Agent 编排驱动 5 类智能报告与 4M1E 工艺归因。</p>
+          <div class="kpis">
+            <div class="kpi"><div class="n" id="heroIntents">—</div><div class="l">Intents<b>问数意图</b></div></div>
+            <div class="kpi"><div class="n" id="heroTools">—</div><div class="l">Tools<b>受控工具</b></div></div>
+            <div class="kpi"><div class="n" id="heroKb">—</div><div class="l">KB Docs<b>知识语料</b></div></div>
+            <div class="kpi"><div class="n" id="heroRows">—</div><div class="l">Rows<b>副本数据行</b></div></div>
+          </div>
+        </div>
+        <div class="hero-r">
+          <div class="cap"><span>// TRACE / L2 · 50Ω</span><span>SIGNAL OK</span></div>
+          <svg viewBox="0 0 320 158" fill="none" role="img" aria-label="PCB 走线与信号波形示意">
+            <defs>
+              <pattern id="g" width="16" height="16" patternUnits="userSpaceOnUse">
+                <path d="M16 0H0V16" fill="none" stroke="rgba(126,166,186,.10)" stroke-width=".5"/>
+              </pattern>
+            </defs>
+            <rect width="320" height="158" fill="url(#g)"/>
+            <!-- 刻度 -->
+            <g fill="#5F7684" font-family="ui-monospace,monospace" font-size="7" letter-spacing=".3">
+              <text x="3" y="20">08</text><text x="3" y="52">06</text><text x="3" y="84">04</text><text x="3" y="116">02</text>
+              <text x="18" y="152">0</text><text x="78" y="152">20</text><text x="138" y="152">40</text><text x="198" y="152">60</text><text x="258" y="152">80</text>
+            </g>
+            <!-- 次走线（青，低透明） -->
+            <path d="M16 34h22l10 10h40l10 10h44" stroke="#4FD0C0" stroke-width="1.1" opacity=".38" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M196 130h38l10-10h42l10-10h18" stroke="#4FD0C0" stroke-width="1.1" opacity=".3" stroke-linecap="round" stroke-linejoin="round"/>
+            <!-- 主走线（琥珀 45° 阶梯） -->
+            <path id="heroTrace" d="M16 112h34l12-12h40l12-12h44l12-12h48l12-12h56"
+              stroke="#F0A83C" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
+              style="filter:drop-shadow(0 0 4px rgba(240,168,60,.55))"/>
+            <path class="flowline" d="M16 112h34l12-12h40l12-12h44l12-12h48l12-12h56"
+              stroke="#FFD48A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+            <!-- 焊盘 -->
+            <g>
+              <circle cx="50" cy="112" r="4.4" fill="#0E161D" stroke="#F0A83C" stroke-width="1.4"/><circle cx="50" cy="112" r="1.5" fill="#F0A83C"/>
+              <circle cx="102" cy="88" r="4.4" fill="#0E161D" stroke="#F0A83C" stroke-width="1.4"/><circle cx="102" cy="88" r="1.5" fill="#F0A83C"/>
+              <circle cx="170" cy="64" r="4.4" fill="#0E161D" stroke="#F0A83C" stroke-width="1.4"/><circle cx="170" cy="64" r="1.5" fill="#F0A83C"/>
+              <circle cx="286" cy="52" r="5" fill="#F0A83C"/><circle cx="286" cy="52" r="1.7" fill="#0E161D"/>
+            </g>
+            <!-- 示波器脉冲波形 -->
+            <path d="M16 140h24v-8h14v8h22v-8h14v8h24v-12h14v12h26v-8h14v8h24v-8h14v8h60"
+              stroke="#4FD0C0" stroke-width="1.2" opacity=".62" stroke-linejoin="round"/>
+            <!-- 沿走线运动的光点 -->
+            <circle class="flowdot" r="3.1" fill="#FFE0A8" style="filter:drop-shadow(0 0 5px #F0A83C)">
+              <animateMotion dur="4.5s" repeatCount="indefinite"><mpath href="#heroTrace"/></animateMotion>
+            </circle>
+            <g fill="#5F7684" font-family="ui-monospace,monospace" font-size="7" letter-spacing=".5">
+              <text x="230" y="20">CH1 · 3.3V</text><text x="230" y="30">t/div 20ms</text>
+            </g>
+          </svg>
+        </div>
+      </div>
+      <div class="statusbar">
+        <div>Mode · <b id="heroMode">—</b></div>
+        <div>ERP Link · <b id="heroLink">—</b></div>
+        <div>Read-only · <b class="v-ok" id="heroRo">—</b></div>
+        <div>Writeback · <b class="v-off" id="heroWb">—</b></div>
+        <div>Consistency · <b class="v-ok" id="heroCons">—</b></div>
+        <div>Llm · <b class="v-ok" id="heroLlm">—</b></div>
+        <div>As-of · <b id="heroAsOf">—</b></div>
+      </div>
+    </section>
+
+    <!-- 问数 -->
+    <section class="view on" id="v-ask" role="tabpanel" aria-labelledby="tab-ask">
+      <div class="mh"><div class="mk">MOD.01 <i>/</i> NL2SQL SANDBOX</div><h2>问数沙箱</h2><p>自然语言 → 参数化 SQL → 只读副本；每条答案带可回查 SQL、来源引用与依据等级。</p></div>
+      <div class="card">
+        <div class="inputrow"><input type="text" id="askInput" name="question" aria-label="输入要查询的问题" autocomplete="off" spellcheck="false" placeholder="例如：查一下逾期订单…" onkeydown="if(event.key==='Enter')doAsk()"><button type="button" class="primary" id="askBtn" onclick="doAsk()">查询</button></div>
+        <div class="chips" id="askChips"></div>
+      </div>
+      <div id="askOut" aria-live="polite"></div>
+    </section>
+
+    <!-- 报告 -->
+    <section class="view" id="v-report" role="tabpanel" aria-labelledby="tab-report">
+      <div class="mh"><div class="mk">MOD.02 <i>/</i> INTELLIGENT REPORTS</div><h2>智能报告</h2><p>5 类报告，每段带来源引用与依据等级；权限不足或降级时提示可见。</p></div>
+      <div class="grid" id="reportCards"></div>
+      <div id="reportOut" aria-live="polite"></div>
+    </section>
+
+    <!-- Agent -->
+    <section class="view" id="v-agent" role="tabpanel" aria-labelledby="tab-agent">
+      <div class="mh"><div class="mk">MOD.03 <i>/</i> AGENT ORCHESTRATOR</div><h2>Agent 对话</h2><p>自研意图路由 → 受控工具 → 结论；trace 可观测，越权由服务端拒绝。</p></div>
+      <div class="card">
+        <div class="chatbox" id="chatBox" aria-live="polite"></div>
+        <div class="inputrow"><input type="text" id="chatInput" name="message" aria-label="输入发给智能体的消息" autocomplete="off" spellcheck="false" placeholder="例如：出一份异常归因报告…" onkeydown="if(event.key==='Enter')doChat()"><button type="button" class="primary" onclick="doChat()">发送</button></div>
+        <div class="chips" id="chatChips"></div>
+      </div>
+    </section>
+
+    <!-- 知识 -->
+    <section class="view" id="v-knowledge" role="tabpanel" aria-labelledby="tab-knowledge">
+      <div class="mh"><div class="mk">MOD.04 <i>/</i> PROCESS KNOWLEDGE</div><h2>工艺知识</h2><p>ERP 实测语料（E1）与工程经验规则（E3）严格分级，检索命中带来源。</p></div>
+      <div class="card">
+        <div class="inputrow"><input type="text" id="knInput" name="query" aria-label="输入工艺知识检索词" autocomplete="off" spellcheck="false" placeholder="例如：开路短路缺陷 4M1E 归因…" onkeydown="if(event.key==='Enter')doKn()"><button type="button" class="primary" onclick="doKn()">检索</button></div>
+        <div class="chips" id="knChips"></div>
+      </div>
+      <div id="knOut" aria-live="polite"></div>
+    </section>
+
+    <!-- 对账 -->
+    <section class="view" id="v-sync" role="tabpanel" aria-labelledby="tab-sync">
+      <div class="mh"><div class="mk">MOD.05 <i>/</i> REPLICA RECONCILIATION</div><h2>数据对账</h2><p>接口计数 == 查询引擎计数；副本由 Frappe REST 只读同步，不改动 ERP 容器。</p></div>
+      <div class="card"><div class="kv" id="syncKv"></div></div>
+      <div class="card"><h3>逐表对账</h3><div class="tblwrap"><table id="syncTbl"></table></div></div>
+    </section>
+
+    <!-- 草稿 -->
+    <section class="view" id="v-draft" role="tabpanel" aria-labelledby="tab-draft">
+      <div class="mh"><div class="mk">MOD.06 <i>/</i> CONTROLLED WRITEBACK</div><h2>受控写回</h2><p>草稿 → 人工审批 → 审计 → 写回；默认总开关关闭，任何草稿都不落到 ERP。</p></div>
+      <div class="card"><h3>状态机演示</h3>
+        <p class="hint">阶段四的写回一律生成草稿后人工确认。当前 <b id="wbState"></b>。审批人与创建人需职责分离；应用未审批草稿会被服务端拒绝（403）。</p>
+        <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="ghost" onclick="draftDemo('create')">生成草稿</button>
+          <button type="button" class="ghost" onclick="draftDemo('approve')">审批（reviewer）</button>
+          <button type="button" class="ghost" onclick="draftDemo('apply')">尝试写回</button>
+        </div>
+      </div>
+      <div id="draftOut"></div>
+    </section>
+
+    <div class="foot" id="foot"></div>
+  </main>
+</div>
+
+<script>
+const SNAPSHOT = {"generated_at": "2026-12-18T06:32:38+00:00", "health": {"status": "ok", "replica_exists": true, "replica_tables": 10, "rows_total": 125, "consistent": true, "synced_at": "2026-12-18T03:15:06+00:00", "as_of": "2026-12-18", "writeback_enabled": false, "degraded_reason": "", "llm": {"configured": true, "enabled": true, "mode": "auto", "model": "qwen4-max", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "compiler": "LLMCompiler", "compiler_last": {"ok": false, "reason": "尚未调用"}, "narrate_enabled": true}}, "capabilities": {"role": "Manager", "tools": ["ask_data", "generate_report", "search_knowledge", "attribute_defect", "list_capabilities"], "intents": ["overdue_orders", "overdue_amount", "upcoming_delivery", "customer_revenue", "top_orders", "order_total_sum", "order_status", "customer_orders", "customer_list", "wo_status", "wo_inversion", "wo_not_started", "wo_by_sales_order", "quality_reject", "defect_codes", "quality_overview", "quality_sample", "bom_list", "bom_with_ops", "operation_list", "item_list", "price_list", "warehouse_list", "stock_entry_list"], "qa_cases": 26, "reports": ["delivery_risk", "quality_yield", "cost", "wip", "anomaly"], "knowledge_docs": 17, "ontology_edges": 43, "replica_tables": 10, "replica_synced_at": "2026-12-18T03:15:06+00:00", "writeback_enabled": false, "llm": {"configured": true, "enabled": true, "mode": "auto", "model": "qwen4-max", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "compiler": "LLMCompiler", "compiler_last": {"ok": false, "reason": "尚未调用"}, "narrate_enabled": true}}, "sync": {"tables": 10, "consistent": true, "inconsistent": [], "synced_at": "2026-12-18T03:15:06+00:00", "log": [{"doctype": "Stock Entry", "view": "stock_entry", "erp_count": 2, "replica_count": 2, "consistent": true}, {"doctype": "Warehouse", "view": "warehouse", "erp_count": 8, "replica_count": 8, "consistent": true}, {"doctype": "Operation", "view": "operation", "erp_count": 12, "replica_count": 12, "consistent": true}, {"doctype": "Customer", "view": "customer", "erp_count": 6, "replica_count": 6, "consistent": true}, {"doctype": "Item Price", "view": "item_price", "erp_count": 20, "replica_count": 20, "consistent": true}, {"doctype": "Item", "view": "item", "erp_count": 39, "replica_count": 39, "consistent": true}, {"doctype": "BOM", "view": "bom", "erp_count": 10, "replica_count": 10, "consistent": true}, {"doctype": "Quality Inspection", "view": "quality_inspection", "erp_count": 4, "replica_count": 4, "consistent": true}, {"doctype": "Work Order", "view": "work_order", "erp_count": 14, "replica_count": 14, "consistent": true}, {"doctype": "Sales Order", "view": "sales_order", "erp_count": 10, "replica_count": 10, "consistent": true}]}, "ask": {"查一下逾期订单": {"question": "查一下逾期订单", "intent": "llm", "description": "以基准日 :as_of 为界，列出交货日期已过期且状态非取消/完成的销售订单明细，按交货日期升序取前50条。", "sql": "SELECT name, customer, transaction_date, delivery_date, status, grand_total, currency FROM sales_order WHERE delivery_date < :as_of AND status NOT IN ('Cancelled','Completed') ORDER BY delivery_date LIMIT 50", "params": {"as_of": "2026-12-18"}, "columns": ["name", "customer", "transaction_date", "delivery_date", "status", "grand_total", "currency"], "rows": [{"name": "SAL-ORD-2026-00006", "customer": "义乌明辉贸易", "transaction_date": "2026-11-15", "delivery_date": "2026-12-15", "status": "To Deliver and Bill", "grand_total": 276000.0, "currency": "HKD"}, {"name": "SAL-ORD-2026-00007", "customer": "华芯通信设备", "transaction_date": "2026-09-01", "delivery_date": "2026-12-15", "status": "To Deliver and Bill", "grand_total": 230000.0, "currency": "HKD"}], "row_count": 2, "narrative": "按「以基准日 :as_of 为界，列出交货日期已过期且状态非取消/完成的销售订单明细，按交货日期升序取前50条。」查得 2 行（基准日 2026-12-18）；首行 name=SAL-ORD-2026-00006、customer=义乌明辉贸易、status=To Deliver and Bill。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Sales Order", "note": "经 Frappe REST 只读同步，副本视图 sales_order"}, {"type": "sql", "ref": "SELECT name, customer, transaction_date, delivery_date, status, grand_total, currency FROM sales_order WHERE delivery_date < :as_of AND status NOT IN ('Cancelled','Completed') ORDER BY delivery_date LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": "", "role": "Manager", "synced_at": "2026-12-18T03:15:06+00:00"}, "客户销售额排行": {"question": "客户销售额排行", "intent": "llm", "description": "以基准日为截止，按客户汇总未取消销售订单的金额、订单数与数量并降序排名（金额未做汇率折算，混合币种时仅供参考）。", "sql": "SELECT customer, SUM(grand_total) AS total_amount, COUNT(name) AS order_cnt, SUM(total_qty) AS total_qty FROM sales_order WHERE transaction_date <= :as_of AND status NOT IN ('Cancelled') GROUP BY customer ORDER BY total_amount DESC LIMIT 50", "params": {"as_of": "2026-12-18"}, "columns": ["customer", "total_amount", "order_cnt", "total_qty"], "rows": [{"customer": "义乌明辉贸易", "total_amount": 511000.0, "order_cnt": 2, "total_qty": 11000.0}, {"customer": "华芯通信设备", "total_amount": 452000.0, "order_cnt": 2, "total_qty": 17000.0}, {"customer": "驰远汽车电子", "total_amount": 384000.0, "order_cnt": 1, "total_qty": 3000.0}, {"customer": "智控工业自动化", "total_amount": 352000.0, "order_cnt": 1, "total_qty": 8000.0}, {"customer": "深圳声动科技", "total_amount": 316000.0, "order_cnt": 2, "total_qty": 5500.0}, {"customer": "广州跨境优选", "total_amount": 183500.0, "order_cnt": 2, "total_qty": 3500.0}], "row_count": 6, "narrative": "按「以基准日为截止，按客户汇总未取消销售订单的金额、订单数与数量并降序排名（金额未做汇率折算，混合币种时仅供参考）。」查得 6 行（基准日 2026-12-18）；首行 customer=义乌明辉贸易。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E2", "evidence_note": "聚合推断：由 COUNT/SUM/AVG 得出，口径以 SQL 为准", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Sales Order", "note": "经 Frappe REST 只读同步，副本视图 sales_order"}, {"type": "sql", "ref": "SELECT customer, SUM(grand_total) AS total_amount, COUNT(name) AS order_cnt, SUM(total_qty) AS total_qty FROM sales_order WHERE transaction_date <= :as_of AND status NOT IN ('Cancelled') GROUP BY customer ORDER BY total_amount DESC LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": "", "role": "Manager", "synced_at": "2026-12-18T03:15:06+00:00"}, "工单状态统计": {"question": "工单状态统计", "intent": "llm", "description": "按工单状态分组统计工单数量与计划生产数量合计，按数量降序取前20个状态。", "sql": "SELECT status, COUNT(name) AS wo_cnt, SUM(qty) AS plan_qty_sum FROM work_order GROUP BY status ORDER BY wo_cnt DESC LIMIT 20", "params": {}, "columns": ["status", "wo_cnt", "plan_qty_sum"], "rows": [{"status": "Draft", "wo_cnt": 6, "plan_qty_sum": 34500.0}, {"status": "Not Started", "wo_cnt": 4, "plan_qty_sum": 16500.0}, {"status": "Cancelled", "wo_cnt": 4, "plan_qty_sum": 23000.0}], "row_count": 3, "narrative": "按「按工单状态分组统计工单数量与计划生产数量合计，按数量降序取前20个状态。」查得 3 行（基准日 2026-12-18）；首行 status=Draft。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E2", "evidence_note": "聚合推断：由 COUNT/SUM/AVG 得出，口径以 SQL 为准", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Work Order", "note": "经 Frappe REST 只读同步，副本视图 work_order"}, {"type": "sql", "ref": "SELECT status, COUNT(name) AS wo_cnt, SUM(qty) AS plan_qty_sum FROM work_order GROUP BY status ORDER BY wo_cnt DESC LIMIT 20", "note": "只读副本执行；LIMIT 20；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": "", "role": "Manager", "synced_at": "2026-12-18T03:15:06+00:00"}, "有哪些交期倒挂的异常工单": {"question": "有哪些交期倒挂的异常工单", "intent": "llm", "description": "口径为工单自身交期倒挂：计划开工日期晚于预计交付日期的未作废、非取消工单明细，按预计交付日期升序取前100条（基准日2026-12-18仅作时点参考，不参与筛选）。", "sql": "SELECT name, production_item, qty, status, planned_start_date, expected_delivery_date, sales_order, bom_no FROM work_order WHERE planned_start_date > expected_delivery_date AND docstatus < 2 AND status <> 'Cancelled' ORDER BY expected_delivery_date LIMIT 100", "params": {}, "columns": ["name", "production_item", "qty", "status", "planned_start_date", "expected_delivery_date", "sales_order", "bom_no"], "rows": [{"name": "MFG-WO-2026-00007", "production_item": "FG-TWS-S1", "qty": 3000.0, "status": "Not Started", "planned_start_date": "2026-12-08 08:00:00", "expected_delivery_date": "2026-08-08", "sales_order": "SAL-ORD-2026-00001", "bom_no": "BOM-FG-TWS-S1-001"}, {"name": "MFG-WO-2026-00006", "production_item": "FG-TWS-S1", "qty": 5000.0, "status": "Not Started", "planned_start_date": "2026-11-28 08:00:00", "expected_delivery_date": "2026-09-12", "sales_order": "SAL-ORD-2026-00003", "bom_no": "BOM-FG-TWS-S1-001"}, {"name": "MFG-WO-2026-00008", "production_item": "FG-TWS-S1", "qty": 2500.0, "status": "Not Started", "planned_start_date": "2026-12-15 08:00:00", "expected_delivery_date": "2026-10-10", "sales_order": "SAL-ORD-2026-00004", "bom_no": "BOM-FG-TWS-S1-001"}, {"name": "MFG-WO-2026-00013", "production_item": "PCB-6L-HDI", "qty": 2500.0, "status": "Draft", "planned_start_date": "2026-11-10 08:00:00", "expected_delivery_date": "2026-11-05", "sales_order": null, "bom_no": "BOM-PCB-6L-HDI-001"}, {"name": "MFG-WO-2026-00014", "production_item": "PCB-4L-FR4", "qty": 4000.0, "status": "Draft", "planned_start_date": "2026-11-15 08:00:00", "expected_delivery_date": "2026-11-12", "sales_order": null, "bom_no": "BOM-PCB-4L-FR4-001"}, {"name": "MFG-WO-2026-00005", "production_item": "FG-TWS-S1", "qty": 6000.0, "status": "Not Started", "planned_start_date": "2026-11-20 08:00:00", "expected_delivery_date": "2026-11-15", "sales_order": "SAL-ORD-2026-00006", "bom_no": "BOM-FG-TWS-S1-001"}, {"name": "MFG-WO-2026-00009", "production_item": "PCB-4L-FR4", "qty": 5000.0, "status": "Draft", "planned_start_date": "2026-11-20 08:00:00", "expected_delivery_date": "2026-11-15", "sales_order": null, "bom_no": "BOM-PCB-4L-FR4-001"}, {"name": "MFG-WO-2026-00010", "production_item": "PCB-6L-HDI", "qty": 3000.0, "status": "Draft", "planned_start_date": "2026-11-28 08:00:00", "expected_delivery_date": "2026-11-20", "sales_order": null, "bom_no": "BOM-PCB-6L-HDI-001"}], "row_count": 8, "narrative": "按「口径为工单自身交期倒挂：计划开工日期晚于预计交付日期的未作废、非取消工单明细，按预计交付日期升序取前100条（基准日2026-12-18仅作时点参考，不参与筛选）。」查得 8 行（基准日 2026-12-18）；首行 name=MFG-WO-2026-00007、production_item=FG-TWS-S1、status=Not Started。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Work Order", "note": "经 Frappe REST 只读同步，副本视图 work_order"}, {"type": "sql", "ref": "SELECT name, production_item, qty, status, planned_start_date, expected_delivery_date, sales_order, bom_no FROM work_order WHERE planned_start_date > expected_delivery_date AND docstatus < 2 AND status <> 'Cancelled' ORDER BY expected_delivery_date LIMIT 100", "note": "只读副本执行；LIMIT 100；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": "", "role": "Manager", "synced_at": "2026-12-18T03:15:06+00:00"}, "质检不良记录": {"question": "质检不良记录", "intent": "llm", "description": "取基准日（含当日）之前已提交且检验结论为Rejected的质检单明细，按报告日期倒序展示物料、检验类型、关联单据、抽样数与检验员及备注。", "sql": "SELECT name, item_code, report_date, inspection_type, reference_type, reference_name, sample_size, inspected_by, remarks, status FROM quality_inspection WHERE status = 'Rejected' AND docstatus = 1 AND report_date <= :as_of ORDER BY report_date DESC LIMIT 100", "params": {"as_of": "2026-12-18"}, "columns": ["name", "item_code", "report_date", "inspection_type", "reference_type", "reference_name", "sample_size", "inspected_by", "remarks", "status"], "rows": [], "row_count": 0, "narrative": "按「取基准日（含当日）之前已提交且检验结论为Rejected的质检单明细，按报告日期倒序展示物料、检验类型、关联单据、抽样数与检验员及备注。」查询，基准日 2026-12-18，未查到符合条件的记录。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT name, item_code, report_date, inspection_type, reference_type, reference_name, sample_size, inspected_by, remarks, status FROM quality_inspection WHERE status = 'Rejected' AND docstatus = 1 AND report_date <= :as_of ORDER BY report_date DESC LIMIT 100", "note": "只读副本执行；LIMIT 100；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": "", "role": "Manager", "synced_at": "2026-12-18T03:15:06+00:00"}, "缺陷代码分布": {"question": "缺陷代码分布", "intent": "llm", "description": "已注册视图无缺陷代码字段，故以基准日（含当日）前已提交质检单按检验状态分组计数，作为缺陷/判定结果分布的近似口径。", "sql": "SELECT status, COUNT(name) AS inspection_cnt FROM quality_inspection WHERE report_date <= :as_of AND docstatus = 1 GROUP BY status ORDER BY inspection_cnt DESC LIMIT 50", "params": {"as_of": "2026-12-18"}, "columns": ["status", "inspection_cnt"], "rows": [], "row_count": 0, "narrative": "按「已注册视图无缺陷代码字段，故以基准日（含当日）前已提交质检单按检验状态分组计数，作为缺陷/判定结果分布的近似口径。」查询，基准日 2026-12-18，未查到符合条件的记录。", "evidence_level": "E2", "evidence_note": "聚合推断：由 COUNT/SUM/AVG 得出，口径以 SQL 为准", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT status, COUNT(name) AS inspection_cnt FROM quality_inspection WHERE report_date <= :as_of AND docstatus = 1 GROUP BY status ORDER BY inspection_cnt DESC LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": "", "role": "Manager", "synced_at": "2026-12-18T03:15:06+00:00"}, "BOM 层叠结构": {"question": "BOM 层叠结构", "intent": "llm", "description": "受视图限制无法递归展开多层，按有效BOM逐条列出母件(item)、BOM编号与用量及默认/含工序标记，层叠关系需以每个item再回查其同名BOM逐层下钻。", "sql": "SELECT name, item, quantity, is_active, is_default, with_operations, project FROM bom WHERE is_active = 1 ORDER BY item, is_default DESC, name LIMIT 200", "params": {}, "columns": ["name", "item", "quantity", "is_active", "is_default", "with_operations", "project"], "rows": [{"name": "BOM-FG-TWS-S1-001", "item": "FG-TWS-S1", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0, "project": null}, {"name": "BOM-PCB-4L-FR4-001", "item": "PCB-4L-FR4", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0, "project": null}, {"name": "BOM-PCB-6L-HDI-001", "item": "PCB-6L-HDI", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0, "project": null}, {"name": "BOM-PCB-FPC-2L-001", "item": "PCB-FPC-2L", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0, "project": null}, {"name": "BOM-PCBA-TWS-001", "item": "PCBA-TWS", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0, "project": null}, {"name": "BOM-PL-INJ-B-001", "item": "PL-INJ-B", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0, "project": null}, {"name": "BOM-PL-INJ-C-001", "item": "PL-INJ-C", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0, "project": null}, {"name": "BOM-PL-INJ-F-001", "item": "PL-INJ-F", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0, "project": null}, {"name": "BOM-SF-EAR-001", "item": "SF-EAR", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0, "project": null}, {"name": "BOM-SPK-136-001", "item": "SPK-136", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0, "project": null}], "row_count": 10, "narrative": "按「受视图限制无法递归展开多层，按有效BOM逐条列出母件(item)、BOM编号与用量及默认/含工序标记，层叠关系需以每个item再回查其同名BOM逐层下钻。」查得 10 行（基准日 2026-12-18）；首行 name=BOM-FG-TWS-S1-001。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/BOM", "note": "经 Frappe REST 只读同步，副本视图 bom"}, {"type": "sql", "ref": "SELECT name, item, quantity, is_active, is_default, with_operations, project FROM bom WHERE is_active = 1 ORDER BY item, is_default DESC, name LIMIT 200", "note": "只读副本执行；LIMIT 200；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": "", "role": "Manager", "synced_at": "2026-12-18T03:15:06+00:00"}, "钻孔蚀刻阻焊工序链": {"question": "钻孔蚀刻阻焊工序链", "intent": "llm", "description": "按工序名称与描述模糊匹配钻孔、蚀刻、阻焊等关键字，列出对应工序及工作站明细（视图无工序先后顺序字段，仅按工序名排序呈现工序链要素）。", "sql": "SELECT name, description, workstation FROM operation WHERE name LIKE :kw OR description LIKE :kw OR name LIKE '%钻孔%' OR description LIKE '%钻孔%' OR name LIKE '%蚀刻%' OR description LIKE '%蚀刻%' OR name LIKE '%阻焊%' OR description LIKE '%阻焊%' ORDER BY name LIMIT 100", "params": {"kw": "%钻孔蚀刻阻焊工序链%"}, "columns": ["name", "description", "workstation"], "rows": [{"name": "蚀刻", "description": "PCB 标准工序：蚀刻", "workstation": null}, {"name": "钻孔", "description": "PCB 标准工序：钻孔", "workstation": null}, {"name": "阻焊", "description": "PCB 标准工序：阻焊", "workstation": null}], "row_count": 3, "narrative": "按「按工序名称与描述模糊匹配钻孔、蚀刻、阻焊等关键字，列出对应工序及工作站明细（视图无工序先后顺序字段，仅按工序名排序呈现工序链要素）。」查得 3 行（基准日 2026-12-18）；首行 name=蚀刻。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Operation", "note": "经 Frappe REST 只读同步，副本视图 operation"}, {"type": "sql", "ref": "SELECT name, description, workstation FROM operation WHERE name LIKE :kw OR description LIKE :kw OR name LIKE '%钻孔%' OR description LIKE '%钻孔%' OR name LIKE '%蚀刻%' OR description LIKE '%蚀刻%' OR name LIKE '%阻焊%' OR description LIKE '%阻焊%' ORDER BY name LIMIT 100", "note": "只读副本执行；LIMIT 100；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": "", "role": "Manager", "synced_at": "2026-12-18T03:15:06+00:00"}, "物料单价报价": {"question": "物料单价报价", "intent": "llm", "description": "按物料编码与价格清单列出各物料的价格清单单价及币种明细（基准日2026-12-18，可在ERP价格清单逐条回查）。", "sql": "SELECT name, item_code, price_list, price_list_rate, currency FROM item_price ORDER BY item_code, price_list, price_list_rate DESC LIMIT 200", "params": {}, "columns": ["name", "item_code", "price_list", "price_list_rate", "currency"], "rows": [{"name": "o9tct59n1a", "item_code": "FG-TWS-S1", "price_list": "Standard Selling", "price_list_rate": 57.0, "currency": "HKD"}, {"name": "h13ri1mp1g", "item_code": "PCB-4L-FR4", "price_list": "Standard Selling", "price_list_rate": 46.0, "currency": "HKD"}, {"name": "h16l9kd2ca", "item_code": "PCB-6L-HDI", "price_list": "Standard Selling", "price_list_rate": 128.0, "currency": "HKD"}, {"name": "h19rm9g7lf", "item_code": "PCB-FPC-2L", "price_list": "Standard Selling", "price_list_rate": 18.5, "currency": "HKD"}, {"name": "h4arunck1l", "item_code": "RM-001", "price_list": "Standard Selling", "price_list_rate": 7.64, "currency": "HKD"}, {"name": "h4bvnipea0", "item_code": "RM-002", "price_list": "Standard Selling", "price_list_rate": 52.87, "currency": "HKD"}, {"name": "h4cj8rbb9o", "item_code": "RM-003", "price_list": "Standard Selling", "price_list_rate": 14.1, "currency": "HKD"}, {"name": "h4eq07f4km", "item_code": "RM-004", "price_list": "Standard Selling", "price_list_rate": 375.96, "currency": "HKD"}, {"name": "h4fc8eb3uu", "item_code": "RM-005", "price_list": "Standard Selling", "price_list_rate": 1.41, "currency": "HKD"}, {"name": "o3uheolpnj", "item_code": "RM-ABS-01", "price_list": "Standard Selling", "price_list_rate": 14.1, "currency": "HKD"}, {"name": "o46sbqpjem", "item_code": "RM-BAT-40", "price_list": "Standard Selling", "price_list_rate": 5.29, "currency": "HKD"}, {"name": "o43cetpfdp", "item_code": "RM-BTMOD-52", "price_list": "Standard Selling", "price_list_rate": 7.99, "currency": "HKD"}, {"name": "o424ed4nid", "item_code": "RM-DIA-136", "price_list": "Standard Selling", "price_list_rate": 0.7, "currency": "HKD"}, {"name": "o418qa2oko", "item_code": "RM-MAG-N35", "price_list": "Standard Selling", "price_list_rate": 0.65, "currency": "HKD"}, {"name": "o45ick7rbo", "item_code": "RM-PCB-TWS", "price_list": "Standard Selling", "price_list_rate": 3.76, "currency": "HKD"}, {"name": "o486d3nni8", "item_code": "RM-PKG-BOX", "price_list": "Standard Selling", "price_list_rate": 2.11, "currency": "HKD"}, {"name": "o47f0bdkvi", "item_code": "RM-SIL-EAR", "price_list": "Standard Selling", "price_list_rate": 0.29, "currency": "HKD"}, {"name": "o407ubcahp", "item_code": "RM-VC-136", "price_list": "Standard Selling", "price_list_rate": 0.41, "currency": "HKD"}, {"name": "o4bgvmrr21", "item_code": "SVC-ASSY", "price_list": "Standard Selling", "price_list_rate": 0.59, "currency": "HKD"}, {"name": "o4a5me8hm7", "item_code": "SVC-INJ", "price_list": "Standard Selling", "price_list_rate": 0.29, "currency": "HKD"}], "row_count": 20, "narrative": "按「按物料编码与价格清单列出各物料的价格清单单价及币种明细（基准日2026-12-18，可在ERP价格清单逐条回查）。」查得 20 行（基准日 2026-12-18）；首行 name=o9tct59n1a、item_code=FG-TWS-S1。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Item Price", "note": "经 Frappe REST 只读同步，副本视图 item_price"}, {"type": "sql", "ref": "SELECT name, item_code, price_list, price_list_rate, currency FROM item_price ORDER BY item_code, price_list, price_list_rate DESC LIMIT 200", "note": "只读副本执行；LIMIT 200；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": "", "role": "Manager", "synced_at": "2026-12-18T03:15:06+00:00"}, "良率概览": {"question": "良率概览", "intent": "llm", "description": "以基准日2026-12-18前已提交的质检单按检验状态分组统计单数与抽样数量，用合格(Accepted)占比近似良率概览（视图无合格/不良数量字段，故为聚合推断）。", "sql": "SELECT status, COUNT(name) AS inspection_cnt, SUM(sample_size) AS total_sample_size FROM quality_inspection WHERE report_date <= :as_of AND docstatus = 1 GROUP BY status ORDER BY inspection_cnt DESC LIMIT 20", "params": {"as_of": "2026-12-18"}, "columns": ["status", "inspection_cnt", "total_sample_size"], "rows": [], "row_count": 0, "narrative": "按「以基准日2026-12-18前已提交的质检单按检验状态分组统计单数与抽样数量，用合格(Accepted)占比近似良率概览（视图无合格/不良数量字段，故为聚合推断）。」查询，基准日 2026-12-18，未查到符合条件的记录。", "evidence_level": "E2", "evidence_note": "聚合推断：由 COUNT/SUM/AVG 得出，口径以 SQL 为准", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT status, COUNT(name) AS inspection_cnt, SUM(sample_size) AS total_sample_size FROM quality_inspection WHERE report_date <= :as_of AND docstatus = 1 GROUP BY status ORDER BY inspection_cnt DESC LIMIT 20", "note": "只读副本执行；LIMIT 20；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": "", "role": "Manager", "synced_at": "2026-12-18T03:15:06+00:00"}}, "ask_denied": {"detail": "角色 'Sales' 无权查询表 'work_order'（Work Order）; 其范围: ['customer', 'item', 'item_price', 'sales_order']", "type": "data_scope_denied"}, "reports": {"delivery_risk": {"kind": "delivery_risk", "title": "交期风险报告", "role": "Manager", "as_of": "2026-12-18", "generated_at": "2026-12-18T06:33:31+00:00", "summary": "《交期风险报告》共 4 段、19 行数据；其中聚合推断(E2) 1 段、经验规则(E3) 0 段；每段均带可回查 SQL 与来源引用。", "sections": [{"title": "逾期未完结订单明细（交期早于基准日且未取消/未完成）", "sql": "SELECT name, customer, delivery_date, grand_total, status FROM sales_order WHERE delivery_date < :as_of AND status NOT IN ('Cancelled', 'Completed') ORDER BY delivery_date LIMIT 50", "rows": [{"name": "SAL-ORD-2026-00006", "customer": "义乌明辉贸易", "delivery_date": "2026-12-15", "grand_total": 276000.0, "status": "To Deliver and Bill"}, {"name": "SAL-ORD-2026-00007", "customer": "华芯通信设备", "delivery_date": "2026-12-15", "grand_total": 230000.0, "status": "To Deliver and Bill"}], "row_count": 2, "narrative": "按「逾期未完结订单明细（交期早于基准日且未取消/未完成）」查得 2 行（基准日 2026-12-18）；首行 name=SAL-ORD-2026-00006、customer=义乌明辉贸易、status=To Deliver and Bill。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Sales Order", "note": "经 Frappe REST 只读同步，副本视图 sales_order"}, {"type": "sql", "ref": "SELECT name, customer, delivery_date, grand_total, status FROM sales_order WHERE delivery_date < :as_of AND status NOT IN ('Cancelled', 'Completed') ORDER BY delivery_date LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "逾期订单数量与金额合计", "sql": "SELECT COUNT(name) AS cnt, SUM(grand_total) AS amount FROM sales_order WHERE delivery_date < :as_of LIMIT 1", "rows": [{"cnt": 2, "amount": 506000.0}], "row_count": 1, "narrative": "按「逾期订单数量与金额合计」汇总得：cnt=2，amount=506,000.00。", "evidence_level": "E2", "evidence_note": "聚合推断：由 COUNT/SUM/AVG 得出，口径以 SQL 为准", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Sales Order", "note": "经 Frappe REST 只读同步，副本视图 sales_order"}, {"type": "sql", "ref": "SELECT COUNT(name) AS cnt, SUM(grand_total) AS amount FROM sales_order WHERE delivery_date < :as_of LIMIT 1", "note": "只读副本执行；LIMIT 1；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "预计完工早于计划开工的异常工单（交期倒挂）", "sql": "SELECT name, production_item, planned_start_date, expected_delivery_date, status FROM work_order WHERE expected_delivery_date < planned_start_date AND expected_delivery_date IS NOT NULL AND planned_start_date IS NOT NULL LIMIT 50", "rows": [{"name": "MFG-WO-2026-00005", "production_item": "FG-TWS-S1", "planned_start_date": "2026-11-20 08:00:00", "expected_delivery_date": "2026-11-15", "status": "Not Started"}, {"name": "MFG-WO-2026-00006", "production_item": "FG-TWS-S1", "planned_start_date": "2026-11-28 08:00:00", "expected_delivery_date": "2026-09-12", "status": "Not Started"}, {"name": "MFG-WO-2026-00007", "production_item": "FG-TWS-S1", "planned_start_date": "2026-12-08 08:00:00", "expected_delivery_date": "2026-08-08", "status": "Not Started"}, {"name": "MFG-WO-2026-00008", "production_item": "FG-TWS-S1", "planned_start_date": "2026-12-15 08:00:00", "expected_delivery_date": "2026-10-10", "status": "Not Started"}, {"name": "MFG-WO-2026-00009", "production_item": "PCB-4L-FR4", "planned_start_date": "2026-11-20 08:00:00", "expected_delivery_date": "2026-11-15", "status": "Draft"}, {"name": "MFG-WO-2026-00010", "production_item": "PCB-6L-HDI", "planned_start_date": "2026-11-28 08:00:00", "expected_delivery_date": "2026-11-20", "status": "Draft"}, {"name": "MFG-WO-2026-00013", "production_item": "PCB-6L-HDI", "planned_start_date": "2026-11-10 08:00:00", "expected_delivery_date": "2026-11-05", "status": "Draft"}, {"name": "MFG-WO-2026-00014", "production_item": "PCB-4L-FR4", "planned_start_date": "2026-11-15 08:00:00", "expected_delivery_date": "2026-11-12", "status": "Draft"}], "row_count": 8, "narrative": "按「预计完工早于计划开工的异常工单（交期倒挂）」查得 8 行（基准日 2026-12-18）；首行 name=MFG-WO-2026-00005、production_item=FG-TWS-S1、status=Not Started。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Work Order", "note": "经 Frappe REST 只读同步，副本视图 work_order"}, {"type": "sql", "ref": "SELECT name, production_item, planned_start_date, expected_delivery_date, status FROM work_order WHERE expected_delivery_date < planned_start_date AND expected_delivery_date IS NOT NULL AND planned_start_date IS NOT NULL LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "基准日之后的待交付订单", "sql": "SELECT name, customer, delivery_date, grand_total FROM sales_order WHERE delivery_date >= :as_of ORDER BY delivery_date LIMIT 50", "rows": [{"name": "SAL-ORD-2026-00003", "customer": "义乌明辉贸易", "delivery_date": "2026-12-18", "grand_total": 235000.0}, {"name": "SAL-ORD-2026-00008", "customer": "驰远汽车电子", "delivery_date": "2026-12-18", "grand_total": 384000.0}, {"name": "SAL-ORD-2026-00001", "customer": "深圳声动科技", "delivery_date": "2026-12-25", "grand_total": 171000.0}, {"name": "SAL-ORD-2026-00009", "customer": "智控工业自动化", "delivery_date": "2026-12-25", "grand_total": 352000.0}, {"name": "SAL-ORD-2026-00002", "customer": "广州跨境优选", "delivery_date": "2026-12-28", "grand_total": 104000.0}, {"name": "SAL-ORD-2026-00004", "customer": "深圳声动科技", "delivery_date": "2027-01-10", "grand_total": 145000.0}, {"name": "SAL-ORD-2026-00010", "customer": "华芯通信设备", "delivery_date": "2027-01-10", "grand_total": 222000.0}, {"name": "SAL-ORD-2026-00005", "customer": "广州跨境优选", "delivery_date": "2027-01-15", "grand_total": 79500.0}], "row_count": 8, "narrative": "按「基准日之后的待交付订单」查得 8 行（基准日 2026-12-18）；首行 name=SAL-ORD-2026-00003、customer=义乌明辉贸易、grand_total=235,000.00。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Sales Order", "note": "经 Frappe REST 只读同步，副本视图 sales_order"}, {"type": "sql", "ref": "SELECT name, customer, delivery_date, grand_total FROM sales_order WHERE delivery_date >= :as_of ORDER BY delivery_date LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}], "evidence_levels": ["E1", "E2", "E1", "E1"], "sources": [{"type": "erp_doctype", "ref": "ERPNext/Sales Order", "note": "经 Frappe REST 只读同步，副本视图 sales_order"}, {"type": "sql", "ref": "SELECT name, customer, delivery_date, grand_total, status FROM sales_order WHERE delivery_date < :as_of AND status NOT IN ('Cancelled', 'Completed') ORDER BY delivery_date LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "sql", "ref": "SELECT COUNT(name) AS cnt, SUM(grand_total) AS amount FROM sales_order WHERE delivery_date < :as_of LIMIT 1", "note": "只读副本执行；LIMIT 1；同步于 2026-12-18T03:15:06+00:00"}, {"type": "erp_doctype", "ref": "ERPNext/Work Order", "note": "经 Frappe REST 只读同步，副本视图 work_order"}, {"type": "sql", "ref": "SELECT name, production_item, planned_start_date, expected_delivery_date, status FROM work_order WHERE expected_delivery_date < planned_start_date AND expected_delivery_date IS NOT NULL AND planned_start_date IS NOT NULL LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "sql", "ref": "SELECT name, customer, delivery_date, grand_total FROM sales_order WHERE delivery_date >= :as_of ORDER BY delivery_date LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reasons": []}, "quality_yield": {"kind": "quality_yield", "title": "良率与品质报告", "role": "Manager", "as_of": "2026-12-18", "generated_at": "2026-12-18T06:33:31+00:00", "summary": "《良率与品质报告》共 4 段、13 行数据；其中聚合推断(E2) 2 段、经验规则(E3) 0 段；每段均带可回查 SQL 与来源引用。", "sections": [{"title": "质检判定分布（良率口径的原始计数）", "sql": "SELECT status, COUNT(name) AS cnt FROM quality_inspection GROUP BY status LIMIT 20", "rows": [{"status": "Accepted", "cnt": 1}, {"status": "Rejected", "cnt": 3}], "row_count": 2, "narrative": "按「质检判定分布（良率口径的原始计数）」查得 2 行（基准日 2026-12-18）；首行 status=Accepted。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E2", "evidence_note": "聚合推断：由 COUNT/SUM/AVG 得出，口径以 SQL 为准", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT status, COUNT(name) AS cnt FROM quality_inspection GROUP BY status LIMIT 20", "note": "只读副本执行；LIMIT 20；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "判定为 Rejected 的质检记录（含缺陷代码）", "sql": "SELECT name, item_code, status, report_date, remarks FROM quality_inspection WHERE status = 'Rejected' LIMIT 50", "rows": [{"name": "MAT-QA-2026-00001", "item_code": "PCB-4L-FR4", "status": "Rejected", "report_date": "2026-12-10", "remarks": "缺陷代码：开路/短路；工序：电测；4M1E：蚀刻线速偏高；措施：调整蚀刻参数并复测"}, {"name": "MAT-QA-2026-00002", "item_code": "PCB-6L-HDI", "status": "Rejected", "report_date": "2026-12-11", "remarks": "缺陷代码：阻抗超差；工序：图形转移；4M1E：压合PP厚度偏差；措施：核对层叠结构"}, {"name": "MAT-QA-2026-00003", "item_code": "PCB-4L-FR4", "status": "Rejected", "report_date": "2026-12-12", "remarks": "缺陷代码：孔偏；工序：钻孔；4M1E：钻针磨损；措施：更换DRILL-03并校准"}], "row_count": 3, "narrative": "按「判定为 Rejected 的质检记录（含缺陷代码）」查得 3 行（基准日 2026-12-18）；首行 name=MAT-QA-2026-00001、item_code=PCB-4L-FR4、status=Rejected。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT name, item_code, status, report_date, remarks FROM quality_inspection WHERE status = 'Rejected' LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "质检记录的缺陷代码分布", "sql": "SELECT remarks, COUNT(name) AS cnt FROM quality_inspection WHERE remarks IS NOT NULL GROUP BY remarks LIMIT 50", "rows": [{"remarks": "缺陷代码：孔偏；工序：钻孔；4M1E：钻针磨损；措施：更换DRILL-03并校准", "cnt": 1}, {"remarks": "缺陷代码：开路/短路；工序：电测；4M1E：蚀刻线速偏高；措施：调整蚀刻参数并复测", "cnt": 1}, {"remarks": "缺陷代码：无；工序：FQC；4M1E：参数正常；措施：放行", "cnt": 1}, {"remarks": "缺陷代码：阻抗超差；工序：图形转移；4M1E：压合PP厚度偏差；措施：核对层叠结构", "cnt": 1}], "row_count": 4, "narrative": "按「质检记录的缺陷代码分布」查得 4 行（基准日 2026-12-18）；首行 。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E2", "evidence_note": "聚合推断：由 COUNT/SUM/AVG 得出，口径以 SQL 为准", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT remarks, COUNT(name) AS cnt FROM quality_inspection WHERE remarks IS NOT NULL GROUP BY remarks LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "质检抽样量明细", "sql": "SELECT name, item_code, sample_size, status FROM quality_inspection ORDER BY sample_size DESC LIMIT 50", "rows": [{"name": "MAT-QA-2026-00004", "item_code": "PCB-FPC-2L", "sample_size": 300.0, "status": "Accepted"}, {"name": "MAT-QA-2026-00001", "item_code": "PCB-4L-FR4", "sample_size": 200.0, "status": "Rejected"}, {"name": "MAT-QA-2026-00003", "item_code": "PCB-4L-FR4", "sample_size": 200.0, "status": "Rejected"}, {"name": "MAT-QA-2026-00002", "item_code": "PCB-6L-HDI", "sample_size": 150.0, "status": "Rejected"}], "row_count": 4, "narrative": "按「质检抽样量明细」查得 4 行（基准日 2026-12-18）；首行 name=MAT-QA-2026-00004、item_code=PCB-FPC-2L、status=Accepted。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT name, item_code, sample_size, status FROM quality_inspection ORDER BY sample_size DESC LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}], "evidence_levels": ["E2", "E1", "E2", "E1"], "sources": [{"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT status, COUNT(name) AS cnt FROM quality_inspection GROUP BY status LIMIT 20", "note": "只读副本执行；LIMIT 20；同步于 2026-12-18T03:15:06+00:00"}, {"type": "sql", "ref": "SELECT name, item_code, status, report_date, remarks FROM quality_inspection WHERE status = 'Rejected' LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "sql", "ref": "SELECT remarks, COUNT(name) AS cnt FROM quality_inspection WHERE remarks IS NOT NULL GROUP BY remarks LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "sql", "ref": "SELECT name, item_code, sample_size, status FROM quality_inspection ORDER BY sample_size DESC LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reasons": []}, "cost": {"kind": "cost", "title": "成本与报价报告", "role": "Manager", "as_of": "2026-12-18", "generated_at": "2026-12-18T06:33:31+00:00", "summary": "《成本与报价报告》共 4 段、32 行数据；其中聚合推断(E2) 2 段、经验规则(E3) 0 段；每段均带可回查 SQL 与来源引用。", "sections": [{"title": "订单总量、总额与均值", "sql": "SELECT COUNT(name) AS order_cnt, SUM(grand_total) AS total_amount, AVG(grand_total) AS avg_amount FROM sales_order LIMIT 1", "rows": [{"order_cnt": 10, "total_amount": 2198500.0, "avg_amount": 219850.0}], "row_count": 1, "narrative": "按「订单总量、总额与均值」汇总得：order_cnt=10，total_amount=2,198,500.00，avg_amount=219,850.00。", "evidence_level": "E2", "evidence_note": "聚合推断：由 COUNT/SUM/AVG 得出，口径以 SQL 为准", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Sales Order", "note": "经 Frappe REST 只读同步，副本视图 sales_order"}, {"type": "sql", "ref": "SELECT COUNT(name) AS order_cnt, SUM(grand_total) AS total_amount, AVG(grand_total) AS avg_amount FROM sales_order LIMIT 1", "note": "只读副本执行；LIMIT 1；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "物料价格表", "sql": "SELECT item_code, price_list_rate, currency FROM item_price ORDER BY price_list_rate DESC LIMIT 50", "rows": [{"item_code": "RM-004", "price_list_rate": 375.96, "currency": "HKD"}, {"item_code": "PCB-6L-HDI", "price_list_rate": 128.0, "currency": "HKD"}, {"item_code": "FG-TWS-S1", "price_list_rate": 57.0, "currency": "HKD"}, {"item_code": "RM-002", "price_list_rate": 52.87, "currency": "HKD"}, {"item_code": "PCB-4L-FR4", "price_list_rate": 46.0, "currency": "HKD"}, {"item_code": "PCB-FPC-2L", "price_list_rate": 18.5, "currency": "HKD"}, {"item_code": "RM-003", "price_list_rate": 14.1, "currency": "HKD"}, {"item_code": "RM-ABS-01", "price_list_rate": 14.1, "currency": "HKD"}, {"item_code": "RM-BTMOD-52", "price_list_rate": 7.99, "currency": "HKD"}, {"item_code": "RM-001", "price_list_rate": 7.64, "currency": "HKD"}, {"item_code": "RM-BAT-40", "price_list_rate": 5.29, "currency": "HKD"}, {"item_code": "RM-PCB-TWS", "price_list_rate": 3.76, "currency": "HKD"}, {"item_code": "RM-PKG-BOX", "price_list_rate": 2.11, "currency": "HKD"}, {"item_code": "RM-005", "price_list_rate": 1.41, "currency": "HKD"}, {"item_code": "RM-DIA-136", "price_list_rate": 0.7, "currency": "HKD"}, {"item_code": "RM-MAG-N35", "price_list_rate": 0.65, "currency": "HKD"}, {"item_code": "SVC-ASSY", "price_list_rate": 0.59, "currency": "HKD"}, {"item_code": "RM-VC-136", "price_list_rate": 0.41, "currency": "HKD"}, {"item_code": "RM-SIL-EAR", "price_list_rate": 0.29, "currency": "HKD"}, {"item_code": "SVC-INJ", "price_list_rate": 0.29, "currency": "HKD"}], "row_count": 20, "narrative": "按「物料价格表」查得 20 行（基准日 2026-12-18）；首行 item_code=RM-004。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Item Price", "note": "经 Frappe REST 只读同步，副本视图 item_price"}, {"type": "sql", "ref": "SELECT item_code, price_list_rate, currency FROM item_price ORDER BY price_list_rate DESC LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "金额最高的 5 张订单", "sql": "SELECT name, customer, grand_total, delivery_date FROM sales_order ORDER BY grand_total DESC LIMIT 5", "rows": [{"name": "SAL-ORD-2026-00008", "customer": "驰远汽车电子", "grand_total": 384000.0, "delivery_date": "2026-12-18"}, {"name": "SAL-ORD-2026-00009", "customer": "智控工业自动化", "grand_total": 352000.0, "delivery_date": "2026-12-25"}, {"name": "SAL-ORD-2026-00006", "customer": "义乌明辉贸易", "grand_total": 276000.0, "delivery_date": "2026-12-15"}, {"name": "SAL-ORD-2026-00003", "customer": "义乌明辉贸易", "grand_total": 235000.0, "delivery_date": "2026-12-18"}, {"name": "SAL-ORD-2026-00007", "customer": "华芯通信设备", "grand_total": 230000.0, "delivery_date": "2026-12-15"}], "row_count": 5, "narrative": "按「金额最高的 5 张订单」查得 5 行（基准日 2026-12-18）；首行 name=SAL-ORD-2026-00008、customer=驰远汽车电子、grand_total=384,000.00。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Sales Order", "note": "经 Frappe REST 只读同步，副本视图 sales_order"}, {"type": "sql", "ref": "SELECT name, customer, grand_total, delivery_date FROM sales_order ORDER BY grand_total DESC LIMIT 5", "note": "只读副本执行；LIMIT 5；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "按客户汇总订单数与金额（TOP10）", "sql": "SELECT customer, COUNT(name) AS order_cnt, SUM(grand_total) AS revenue FROM sales_order GROUP BY customer ORDER BY revenue DESC LIMIT 10", "rows": [{"customer": "义乌明辉贸易", "order_cnt": 2, "revenue": 511000.0}, {"customer": "华芯通信设备", "order_cnt": 2, "revenue": 452000.0}, {"customer": "驰远汽车电子", "order_cnt": 1, "revenue": 384000.0}, {"customer": "智控工业自动化", "order_cnt": 1, "revenue": 352000.0}, {"customer": "深圳声动科技", "order_cnt": 2, "revenue": 316000.0}, {"customer": "广州跨境优选", "order_cnt": 2, "revenue": 183500.0}], "row_count": 6, "narrative": "按「按客户汇总订单数与金额（TOP10）」查得 6 行（基准日 2026-12-18）；首行 customer=义乌明辉贸易。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E2", "evidence_note": "聚合推断：由 COUNT/SUM/AVG 得出，口径以 SQL 为准", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Sales Order", "note": "经 Frappe REST 只读同步，副本视图 sales_order"}, {"type": "sql", "ref": "SELECT customer, COUNT(name) AS order_cnt, SUM(grand_total) AS revenue FROM sales_order GROUP BY customer ORDER BY revenue DESC LIMIT 10", "note": "只读副本执行；LIMIT 10；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}], "evidence_levels": ["E2", "E1", "E1", "E2"], "sources": [{"type": "erp_doctype", "ref": "ERPNext/Sales Order", "note": "经 Frappe REST 只读同步，副本视图 sales_order"}, {"type": "sql", "ref": "SELECT COUNT(name) AS order_cnt, SUM(grand_total) AS total_amount, AVG(grand_total) AS avg_amount FROM sales_order LIMIT 1", "note": "只读副本执行；LIMIT 1；同步于 2026-12-18T03:15:06+00:00"}, {"type": "erp_doctype", "ref": "ERPNext/Item Price", "note": "经 Frappe REST 只读同步，副本视图 item_price"}, {"type": "sql", "ref": "SELECT item_code, price_list_rate, currency FROM item_price ORDER BY price_list_rate DESC LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "sql", "ref": "SELECT name, customer, grand_total, delivery_date FROM sales_order ORDER BY grand_total DESC LIMIT 5", "note": "只读副本执行；LIMIT 5；同步于 2026-12-18T03:15:06+00:00"}, {"type": "sql", "ref": "SELECT customer, COUNT(name) AS order_cnt, SUM(grand_total) AS revenue FROM sales_order GROUP BY customer ORDER BY revenue DESC LIMIT 10", "note": "只读副本执行；LIMIT 10；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reasons": []}, "wip": {"kind": "wip", "title": "在制品与工单报告", "role": "Manager", "as_of": "2026-12-18", "generated_at": "2026-12-18T06:33:31+00:00", "summary": "《在制品与工单报告》共 4 段、25 行数据；其中聚合推断(E2) 1 段、经验规则(E3) 0 段；每段均带可回查 SQL 与来源引用。", "sections": [{"title": "工单状态分布（在制品概览）", "sql": "SELECT status, COUNT(name) AS cnt FROM work_order GROUP BY status ORDER BY cnt DESC LIMIT 20", "rows": [{"status": "Draft", "cnt": 6}, {"status": "Not Started", "cnt": 4}, {"status": "Cancelled", "cnt": 4}], "row_count": 3, "narrative": "按「工单状态分布（在制品概览）」查得 3 行（基准日 2026-12-18）；首行 status=Draft。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E2", "evidence_note": "聚合推断：由 COUNT/SUM/AVG 得出，口径以 SQL 为准", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Work Order", "note": "经 Frappe REST 只读同步，副本视图 work_order"}, {"type": "sql", "ref": "SELECT status, COUNT(name) AS cnt FROM work_order GROUP BY status ORDER BY cnt DESC LIMIT 20", "note": "只读副本执行；LIMIT 20；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "尚未开工的工单", "sql": "SELECT name, production_item, qty, planned_start_date, status FROM work_order WHERE status = 'Not Started' LIMIT 50", "rows": [{"name": "MFG-WO-2026-00005", "production_item": "FG-TWS-S1", "qty": 6000.0, "planned_start_date": "2026-11-20 08:00:00", "status": "Not Started"}, {"name": "MFG-WO-2026-00006", "production_item": "FG-TWS-S1", "qty": 5000.0, "planned_start_date": "2026-11-28 08:00:00", "status": "Not Started"}, {"name": "MFG-WO-2026-00007", "production_item": "FG-TWS-S1", "qty": 3000.0, "planned_start_date": "2026-12-08 08:00:00", "status": "Not Started"}, {"name": "MFG-WO-2026-00008", "production_item": "FG-TWS-S1", "qty": 2500.0, "planned_start_date": "2026-12-15 08:00:00", "status": "Not Started"}], "row_count": 4, "narrative": "按「尚未开工的工单」查得 4 行（基准日 2026-12-18）；首行 name=MFG-WO-2026-00005、production_item=FG-TWS-S1、status=Not Started。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Work Order", "note": "经 Frappe REST 只读同步，副本视图 work_order"}, {"type": "sql", "ref": "SELECT name, production_item, qty, planned_start_date, status FROM work_order WHERE status = 'Not Started' LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "预计完工早于计划开工的异常工单（交期倒挂）", "sql": "SELECT name, production_item, planned_start_date, expected_delivery_date, status FROM work_order WHERE expected_delivery_date < planned_start_date AND expected_delivery_date IS NOT NULL AND planned_start_date IS NOT NULL LIMIT 50", "rows": [{"name": "MFG-WO-2026-00005", "production_item": "FG-TWS-S1", "planned_start_date": "2026-11-20 08:00:00", "expected_delivery_date": "2026-11-15", "status": "Not Started"}, {"name": "MFG-WO-2026-00006", "production_item": "FG-TWS-S1", "planned_start_date": "2026-11-28 08:00:00", "expected_delivery_date": "2026-09-12", "status": "Not Started"}, {"name": "MFG-WO-2026-00007", "production_item": "FG-TWS-S1", "planned_start_date": "2026-12-08 08:00:00", "expected_delivery_date": "2026-08-08", "status": "Not Started"}, {"name": "MFG-WO-2026-00008", "production_item": "FG-TWS-S1", "planned_start_date": "2026-12-15 08:00:00", "expected_delivery_date": "2026-10-10", "status": "Not Started"}, {"name": "MFG-WO-2026-00009", "production_item": "PCB-4L-FR4", "planned_start_date": "2026-11-20 08:00:00", "expected_delivery_date": "2026-11-15", "status": "Draft"}, {"name": "MFG-WO-2026-00010", "production_item": "PCB-6L-HDI", "planned_start_date": "2026-11-28 08:00:00", "expected_delivery_date": "2026-11-20", "status": "Draft"}, {"name": "MFG-WO-2026-00013", "production_item": "PCB-6L-HDI", "planned_start_date": "2026-11-10 08:00:00", "expected_delivery_date": "2026-11-05", "status": "Draft"}, {"name": "MFG-WO-2026-00014", "production_item": "PCB-4L-FR4", "planned_start_date": "2026-11-15 08:00:00", "expected_delivery_date": "2026-11-12", "status": "Draft"}], "row_count": 8, "narrative": "按「预计完工早于计划开工的异常工单（交期倒挂）」查得 8 行（基准日 2026-12-18）；首行 name=MFG-WO-2026-00005、production_item=FG-TWS-S1、status=Not Started。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Work Order", "note": "经 Frappe REST 只读同步，副本视图 work_order"}, {"type": "sql", "ref": "SELECT name, production_item, planned_start_date, expected_delivery_date, status FROM work_order WHERE expected_delivery_date < planned_start_date AND expected_delivery_date IS NOT NULL AND planned_start_date IS NOT NULL LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "BOM 主数据（成品层叠结构）", "sql": "SELECT name, item, quantity, is_active, is_default, with_operations FROM bom LIMIT 50", "rows": [{"name": "BOM-FG-TWS-S1-001", "item": "FG-TWS-S1", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0}, {"name": "BOM-PCB-4L-FR4-001", "item": "PCB-4L-FR4", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0}, {"name": "BOM-PCB-6L-HDI-001", "item": "PCB-6L-HDI", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0}, {"name": "BOM-PCB-FPC-2L-001", "item": "PCB-FPC-2L", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0}, {"name": "BOM-PCBA-TWS-001", "item": "PCBA-TWS", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0}, {"name": "BOM-PL-INJ-B-001", "item": "PL-INJ-B", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0}, {"name": "BOM-PL-INJ-C-001", "item": "PL-INJ-C", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0}, {"name": "BOM-PL-INJ-F-001", "item": "PL-INJ-F", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0}, {"name": "BOM-SF-EAR-001", "item": "SF-EAR", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0}, {"name": "BOM-SPK-136-001", "item": "SPK-136", "quantity": 1.0, "is_active": 1, "is_default": 1, "with_operations": 0}], "row_count": 10, "narrative": "按「BOM 主数据（成品层叠结构）」查得 10 行（基准日 2026-12-18）；首行 name=BOM-FG-TWS-S1-001。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/BOM", "note": "经 Frappe REST 只读同步，副本视图 bom"}, {"type": "sql", "ref": "SELECT name, item, quantity, is_active, is_default, with_operations FROM bom LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}], "evidence_levels": ["E2", "E1", "E1", "E1"], "sources": [{"type": "erp_doctype", "ref": "ERPNext/Work Order", "note": "经 Frappe REST 只读同步，副本视图 work_order"}, {"type": "sql", "ref": "SELECT status, COUNT(name) AS cnt FROM work_order GROUP BY status ORDER BY cnt DESC LIMIT 20", "note": "只读副本执行；LIMIT 20；同步于 2026-12-18T03:15:06+00:00"}, {"type": "sql", "ref": "SELECT name, production_item, qty, planned_start_date, status FROM work_order WHERE status = 'Not Started' LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "sql", "ref": "SELECT name, production_item, planned_start_date, expected_delivery_date, status FROM work_order WHERE expected_delivery_date < planned_start_date AND expected_delivery_date IS NOT NULL AND planned_start_date IS NOT NULL LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "erp_doctype", "ref": "ERPNext/BOM", "note": "经 Frappe REST 只读同步，副本视图 bom"}, {"type": "sql", "ref": "SELECT name, item, quantity, is_active, is_default, with_operations FROM bom LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reasons": []}, "anomaly": {"kind": "anomaly", "title": "异常归因报告", "role": "Manager", "as_of": "2026-12-18", "generated_at": "2026-12-18T06:33:31+00:00", "summary": "《异常归因报告》共 4 段、19 行数据；其中聚合推断(E2) 1 段、经验规则(E3) 1 段；每段均带可回查 SQL 与来源引用。", "sections": [{"title": "预计完工早于计划开工的异常工单（交期倒挂）", "sql": "SELECT name, production_item, planned_start_date, expected_delivery_date, status FROM work_order WHERE expected_delivery_date < planned_start_date AND expected_delivery_date IS NOT NULL AND planned_start_date IS NOT NULL LIMIT 50", "rows": [{"name": "MFG-WO-2026-00005", "production_item": "FG-TWS-S1", "planned_start_date": "2026-11-20 08:00:00", "expected_delivery_date": "2026-11-15", "status": "Not Started"}, {"name": "MFG-WO-2026-00006", "production_item": "FG-TWS-S1", "planned_start_date": "2026-11-28 08:00:00", "expected_delivery_date": "2026-09-12", "status": "Not Started"}, {"name": "MFG-WO-2026-00007", "production_item": "FG-TWS-S1", "planned_start_date": "2026-12-08 08:00:00", "expected_delivery_date": "2026-08-08", "status": "Not Started"}, {"name": "MFG-WO-2026-00008", "production_item": "FG-TWS-S1", "planned_start_date": "2026-12-15 08:00:00", "expected_delivery_date": "2026-10-10", "status": "Not Started"}, {"name": "MFG-WO-2026-00009", "production_item": "PCB-4L-FR4", "planned_start_date": "2026-11-20 08:00:00", "expected_delivery_date": "2026-11-15", "status": "Draft"}, {"name": "MFG-WO-2026-00010", "production_item": "PCB-6L-HDI", "planned_start_date": "2026-11-28 08:00:00", "expected_delivery_date": "2026-11-20", "status": "Draft"}, {"name": "MFG-WO-2026-00013", "production_item": "PCB-6L-HDI", "planned_start_date": "2026-11-10 08:00:00", "expected_delivery_date": "2026-11-05", "status": "Draft"}, {"name": "MFG-WO-2026-00014", "production_item": "PCB-4L-FR4", "planned_start_date": "2026-11-15 08:00:00", "expected_delivery_date": "2026-11-12", "status": "Draft"}], "row_count": 8, "narrative": "按「预计完工早于计划开工的异常工单（交期倒挂）」查得 8 行（基准日 2026-12-18）；首行 name=MFG-WO-2026-00005、production_item=FG-TWS-S1、status=Not Started。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Work Order", "note": "经 Frappe REST 只读同步，副本视图 work_order"}, {"type": "sql", "ref": "SELECT name, production_item, planned_start_date, expected_delivery_date, status FROM work_order WHERE expected_delivery_date < planned_start_date AND expected_delivery_date IS NOT NULL AND planned_start_date IS NOT NULL LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "判定为 Rejected 的质检记录（含缺陷代码）", "sql": "SELECT name, item_code, status, report_date, remarks FROM quality_inspection WHERE status = 'Rejected' LIMIT 50", "rows": [{"name": "MAT-QA-2026-00001", "item_code": "PCB-4L-FR4", "status": "Rejected", "report_date": "2026-12-10", "remarks": "缺陷代码：开路/短路；工序：电测；4M1E：蚀刻线速偏高；措施：调整蚀刻参数并复测"}, {"name": "MAT-QA-2026-00002", "item_code": "PCB-6L-HDI", "status": "Rejected", "report_date": "2026-12-11", "remarks": "缺陷代码：阻抗超差；工序：图形转移；4M1E：压合PP厚度偏差；措施：核对层叠结构"}, {"name": "MAT-QA-2026-00003", "item_code": "PCB-4L-FR4", "status": "Rejected", "report_date": "2026-12-12", "remarks": "缺陷代码：孔偏；工序：钻孔；4M1E：钻针磨损；措施：更换DRILL-03并校准"}], "row_count": 3, "narrative": "按「判定为 Rejected 的质检记录（含缺陷代码）」查得 3 行（基准日 2026-12-18）；首行 name=MAT-QA-2026-00001、item_code=PCB-4L-FR4、status=Rejected。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT name, item_code, status, report_date, remarks FROM quality_inspection WHERE status = 'Rejected' LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "质检记录的缺陷代码分布", "sql": "SELECT remarks, COUNT(name) AS cnt FROM quality_inspection WHERE remarks IS NOT NULL GROUP BY remarks LIMIT 50", "rows": [{"remarks": "缺陷代码：孔偏；工序：钻孔；4M1E：钻针磨损；措施：更换DRILL-03并校准", "cnt": 1}, {"remarks": "缺陷代码：开路/短路；工序：电测；4M1E：蚀刻线速偏高；措施：调整蚀刻参数并复测", "cnt": 1}, {"remarks": "缺陷代码：无；工序：FQC；4M1E：参数正常；措施：放行", "cnt": 1}, {"remarks": "缺陷代码：阻抗超差；工序：图形转移；4M1E：压合PP厚度偏差；措施：核对层叠结构", "cnt": 1}], "row_count": 4, "narrative": "按「质检记录的缺陷代码分布」查得 4 行（基准日 2026-12-18）；首行 。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E2", "evidence_note": "聚合推断：由 COUNT/SUM/AVG 得出，口径以 SQL 为准", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT remarks, COUNT(name) AS cnt FROM quality_inspection WHERE remarks IS NOT NULL GROUP BY remarks LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "候选根因（4M1E / 8D / FMEA）", "sql": "", "rows": [{"defect": "孔偏", "process": "钻孔", "dimension": "Machine/设备", "likely_cause": "钻针磨损、定位 PIN 偏移或叠板对位偏差", "evidence_level": "E3", "note": "工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核，不作为定论", "methodology": "8D / FMEA / SPC"}, {"defect": "开路/短路", "process": "电测", "dimension": "Method/材料", "likely_cause": "蚀刻不净或干膜显影不良导致线路残铜/断线", "evidence_level": "E3", "note": "工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核，不作为定论", "methodology": "8D / FMEA / SPC"}, {"defect": "阻抗超差", "process": "电测", "dimension": "Method/设计", "likely_cause": "层叠介质厚度与线宽/铜厚匹配偏差", "evidence_level": "E3", "note": "工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核，不作为定论", "methodology": "8D / FMEA / SPC"}, {"defect": "蚀刻不净", "process": "蚀刻", "dimension": "Material/参数", "likely_cause": "蚀刻液浓度/温度不足或线速过快", "evidence_level": "E3", "note": "工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核，不作为定论", "methodology": "8D / FMEA / SPC"}], "row_count": 4, "narrative": "检索到 3 条工艺知识片段，给出 4 个候选根因；均为 E3 工程经验规则，须结合现场 4M1E 实测数据与 8D 复核，不作为定论。", "evidence_level": "E3", "evidence_note": "经验规则/候选原因，未经独立验证，需人工复核", "sources": [{"type": "knowledge", "ref": "ontology/DEFECT_4M1E", "note": "缺陷 开路/短路 的 4M1E 归因（E3）"}, {"type": "knowledge", "ref": "ERPNext/Quality Inspection", "note": "质检记录与缺陷代码（E1）"}, {"type": "knowledge", "ref": "ontology/DEFECT_4M1E", "note": "缺陷 板翘 的 4M1E 归因（E3）"}, {"type": "ontology", "ref": "ontology/DEFECT_4M1E", "note": "4M1E 经验映射，E3"}], "degraded": false, "degraded_reason": ""}], "evidence_levels": ["E1", "E1", "E2", "E3"], "sources": [{"type": "erp_doctype", "ref": "ERPNext/Work Order", "note": "经 Frappe REST 只读同步，副本视图 work_order"}, {"type": "sql", "ref": "SELECT name, production_item, planned_start_date, expected_delivery_date, status FROM work_order WHERE expected_delivery_date < planned_start_date AND expected_delivery_date IS NOT NULL AND planned_start_date IS NOT NULL LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT name, item_code, status, report_date, remarks FROM quality_inspection WHERE status = 'Rejected' LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "sql", "ref": "SELECT remarks, COUNT(name) AS cnt FROM quality_inspection WHERE remarks IS NOT NULL GROUP BY remarks LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "knowledge", "ref": "ontology/DEFECT_4M1E", "note": "缺陷 开路/短路 的 4M1E 归因（E3）"}, {"type": "knowledge", "ref": "ERPNext/Quality Inspection", "note": "质检记录与缺陷代码（E1）"}, {"type": "ontology", "ref": "ontology/DEFECT_4M1E", "note": "4M1E 经验映射，E3"}], "degraded": false, "degraded_reasons": []}}, "knowledge": {"开路短路缺陷 4M1E 归因": [{"id": "k_defect_开路/短路", "title": "缺陷 开路/短路 的 4M1E 归因", "source_type": "engineering_rule", "source_ref": "ontology/DEFECT_4M1E", "evidence_level": "E3", "score": 10.3475, "snippet": "缺陷「开路/短路」常发生在「电测」工序，主因维度 Method/材料；常见原因：蚀刻不净或干膜显影不良导致线路残铜/断线。此为工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核。"}, {"id": "d_quality", "title": "质检记录与缺陷代码", "source_type": "erp_data", "source_ref": "ERPNext/Quality Inspection", "evidence_level": "E1", "score": 6.1823, "snippet": "name=MAT-QA-2026-00001 | item_code=PCB-4L-FR4 | status=Rejected | report_date=2026-12-10 | remarks=缺陷代码：开路/短路；工序：电测；4M1E：蚀刻线速偏高；措施：调整蚀刻参数并复测\nname=MAT-QA-2026-00002 | item_code=PCB-6L-HDI | status=Rejected | report_date=2026-12-11 | remarks=缺陷代码：阻抗超差；工序：图形转移；4M"}, {"id": "k_defect_板翘", "title": "缺陷 板翘 的 4M1E 归因", "source_type": "engineering_rule", "source_ref": "ontology/DEFECT_4M1E", "evidence_level": "E3", "score": 3.7954, "snippet": "缺陷「板翘」常发生在「成型」工序，主因维度 Material/环境；常见原因：层压应力不均或板材吸湿。此为工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核。"}], "PCB 工序链": [{"id": "k_process", "title": "PCB 工序链", "source_type": "engineering_rule", "source_ref": "ontology/PROCESS_CHAIN", "evidence_level": "E3", "score": 6.209, "snippet": "典型工序顺序：开料 → 钻孔 → 沉铜 → 电镀 → 图形转移 → 蚀刻 → 阻焊 → 表面处理 → 成型 → 电测 → FQC。工序前后关系用于缺陷定位时的上游追溯。"}, {"id": "d_operation", "title": "工序主数据", "source_type": "erp_data", "source_ref": "ERPNext/Operation", "evidence_level": "E1", "score": 3.6078, "snippet": "name=Assembly | description=Assembly | workstation=None\nname=FQC | description=PCB 标准工序：FQC | workstation=None\nname=包装 | description=PCB 标准工序：包装 | workstation=None\nname=图形转移 | description=PCB 标准工序：图形转移 | workstation=None\nname=开料 | description=PCB 标准工序：开料 | wor"}, {"id": "d_quality", "title": "质检记录与缺陷代码", "source_type": "erp_data", "source_ref": "ERPNext/Quality Inspection", "evidence_level": "E1", "score": 2.8534, "snippet": "name=MAT-QA-2026-00001 | item_code=PCB-4L-FR4 | status=Rejected | report_date=2026-12-10 | remarks=缺陷代码：开路/短路；工序：电测；4M1E：蚀刻线速偏高；措施：调整蚀刻参数并复测\nname=MAT-QA-2026-00002 | item_code=PCB-6L-HDI | status=Rejected | report_date=2026-12-11 | remarks=缺陷代码：阻抗超差；工序：图形转移；4M"}], "层叠结构": [{"id": "k_stack_2层 FPC", "title": "层叠结构 2层 FPC", "source_type": "engineering_rule", "source_ref": "ontology/STACKUPS", "evidence_level": "E3", "score": 6.0979, "snippet": "2层 FPC 典型用料：覆盖膜 CVL、铜箔、干膜、阻焊油墨"}, {"id": "k_stack_4层 FR-4", "title": "层叠结构 4层 FR-4", "source_type": "engineering_rule", "source_ref": "ontology/STACKUPS", "evidence_level": "E3", "score": 5.9828, "snippet": "4层 FR-4 典型用料：CCL-FR4-1.6、半固化片 PP、铜箔、干膜、阻焊油墨"}, {"id": "k_stack_6层 HDI", "title": "层叠结构 6层 HDI", "source_type": "engineering_rule", "source_ref": "ontology/STACKUPS", "evidence_level": "E3", "score": 5.9455, "snippet": "6层 HDI 典型用料：CCL-FR4-1.0、半固化片 PP、铜箔、干膜、阻焊油墨、钻针"}], "8D FMEA 方法论": [{"id": "k_method", "title": "归因方法论", "source_type": "methodology", "source_ref": "engineering_handbook/8D-FMEA-SPC", "evidence_level": "E3", "score": 10.6972, "snippet": "品质根因归因遵循 8D（D0~D8 围堵/根因/永久对策）、FMEA（严重度×发生度×探测度 RPN）、SPC（控制图判异）三套方法论；4M1E 维度为 Man/Machine/Material/Method/Environment。AI 输出为候选原因，不替代现场验证。"}, {"id": "k_defect_板翘", "title": "缺陷 板翘 的 4M1E 归因", "source_type": "engineering_rule", "source_ref": "ontology/DEFECT_4M1E", "evidence_level": "E3", "score": 2.3495, "snippet": "缺陷「板翘」常发生在「成型」工序，主因维度 Material/环境；常见原因：层压应力不均或板材吸湿。此为工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核。"}, {"id": "k_defect_孔偏", "title": "缺陷 孔偏 的 4M1E 归因", "source_type": "engineering_rule", "source_ref": "ontology/DEFECT_4M1E", "evidence_level": "E3", "score": 2.3124, "snippet": "缺陷「孔偏」常发生在「钻孔」工序，主因维度 Machine/设备；常见原因：钻针磨损、定位 PIN 偏移或叠板对位偏差。此为工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核。"}]}, "chat": {"出一份异常归因报告": {"message": "本次《异常归因报告》共 4 段、19 行数据，其中聚合推断（E2）1 段、经验规则（E3）1 段，每段均附可回查 SQL 与来源引用。四段内容依次为：预计完工早于计划开工的交期倒挂工单、判定为 Rejected 的质检记录（含缺陷代码）、质检记录的缺陷代码分布，以及按 4M1E / 8D / FMEA 给出的候选根因。以上", "intent": "report", "tool": "generate_report", "role": "Manager", "data": {"kind": "anomaly", "title": "异常归因报告", "role": "Manager", "as_of": "2026-12-18", "generated_at": "2026-12-18T06:33:31+00:00", "summary": "《异常归因报告》共 4 段、19 行数据；其中聚合推断(E2) 1 段、经验规则(E3) 1 段；每段均带可回查 SQL 与来源引用。", "sections": [{"title": "预计完工早于计划开工的异常工单（交期倒挂）", "sql": "SELECT name, production_item, planned_start_date, expected_delivery_date, status FROM work_order WHERE expected_delivery_date < planned_start_date AND expected_delivery_date IS NOT NULL AND planned_start_date IS NOT NULL LIMIT 50", "rows": [{"name": "MFG-WO-2026-00005", "production_item": "FG-TWS-S1", "planned_start_date": "2026-11-20 08:00:00", "expected_delivery_date": "2026-11-15", "status": "Not Started"}, {"name": "MFG-WO-2026-00006", "production_item": "FG-TWS-S1", "planned_start_date": "2026-11-28 08:00:00", "expected_delivery_date": "2026-09-12", "status": "Not Started"}, {"name": "MFG-WO-2026-00007", "production_item": "FG-TWS-S1", "planned_start_date": "2026-12-08 08:00:00", "expected_delivery_date": "2026-08-08", "status": "Not Started"}, {"name": "MFG-WO-2026-00008", "production_item": "FG-TWS-S1", "planned_start_date": "2026-12-15 08:00:00", "expected_delivery_date": "2026-10-10", "status": "Not Started"}, {"name": "MFG-WO-2026-00009", "production_item": "PCB-4L-FR4", "planned_start_date": "2026-11-20 08:00:00", "expected_delivery_date": "2026-11-15", "status": "Draft"}, {"name": "MFG-WO-2026-00010", "production_item": "PCB-6L-HDI", "planned_start_date": "2026-11-28 08:00:00", "expected_delivery_date": "2026-11-20", "status": "Draft"}, {"name": "MFG-WO-2026-00013", "production_item": "PCB-6L-HDI", "planned_start_date": "2026-11-10 08:00:00", "expected_delivery_date": "2026-11-05", "status": "Draft"}, {"name": "MFG-WO-2026-00014", "production_item": "PCB-4L-FR4", "planned_start_date": "2026-11-15 08:00:00", "expected_delivery_date": "2026-11-12", "status": "Draft"}], "row_count": 8, "narrative": "按「预计完工早于计划开工的异常工单（交期倒挂）」查得 8 行（基准日 2026-12-18）；首行 name=MFG-WO-2026-00005、production_item=FG-TWS-S1、status=Not Started。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Work Order", "note": "经 Frappe REST 只读同步，副本视图 work_order"}, {"type": "sql", "ref": "SELECT name, production_item, planned_start_date, expected_delivery_date, status FROM work_order WHERE expected_delivery_date < planned_start_date AND expected_delivery_date IS NOT NULL AND planned_start_date IS NOT NULL LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "判定为 Rejected 的质检记录（含缺陷代码）", "sql": "SELECT name, item_code, status, report_date, remarks FROM quality_inspection WHERE status = 'Rejected' LIMIT 50", "rows": [{"name": "MAT-QA-2026-00001", "item_code": "PCB-4L-FR4", "status": "Rejected", "report_date": "2026-12-10", "remarks": "缺陷代码：开路/短路；工序：电测；4M1E：蚀刻线速偏高；措施：调整蚀刻参数并复测"}, {"name": "MAT-QA-2026-00002", "item_code": "PCB-6L-HDI", "status": "Rejected", "report_date": "2026-12-11", "remarks": "缺陷代码：阻抗超差；工序：图形转移；4M1E：压合PP厚度偏差；措施：核对层叠结构"}, {"name": "MAT-QA-2026-00003", "item_code": "PCB-4L-FR4", "status": "Rejected", "report_date": "2026-12-12", "remarks": "缺陷代码：孔偏；工序：钻孔；4M1E：钻针磨损；措施：更换DRILL-03并校准"}], "row_count": 3, "narrative": "按「判定为 Rejected 的质检记录（含缺陷代码）」查得 3 行（基准日 2026-12-18）；首行 name=MAT-QA-2026-00001、item_code=PCB-4L-FR4、status=Rejected。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT name, item_code, status, report_date, remarks FROM quality_inspection WHERE status = 'Rejected' LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "质检记录的缺陷代码分布", "sql": "SELECT remarks, COUNT(name) AS cnt FROM quality_inspection WHERE remarks IS NOT NULL GROUP BY remarks LIMIT 50", "rows": [{"remarks": "缺陷代码：孔偏；工序：钻孔；4M1E：钻针磨损；措施：更换DRILL-03并校准", "cnt": 1}, {"remarks": "缺陷代码：开路/短路；工序：电测；4M1E：蚀刻线速偏高；措施：调整蚀刻参数并复测", "cnt": 1}, {"remarks": "缺陷代码：无；工序：FQC；4M1E：参数正常；措施：放行", "cnt": 1}, {"remarks": "缺陷代码：阻抗超差；工序：图形转移；4M1E：压合PP厚度偏差；措施：核对层叠结构", "cnt": 1}], "row_count": 4, "narrative": "按「质检记录的缺陷代码分布」查得 4 行（基准日 2026-12-18）；首行 。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E2", "evidence_note": "聚合推断：由 COUNT/SUM/AVG 得出，口径以 SQL 为准", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT remarks, COUNT(name) AS cnt FROM quality_inspection WHERE remarks IS NOT NULL GROUP BY remarks LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": ""}, {"title": "候选根因（4M1E / 8D / FMEA）", "sql": "", "rows": [{"defect": "孔偏", "process": "钻孔", "dimension": "Machine/设备", "likely_cause": "钻针磨损、定位 PIN 偏移或叠板对位偏差", "evidence_level": "E3", "note": "工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核，不作为定论", "methodology": "8D / FMEA / SPC"}, {"defect": "开路/短路", "process": "电测", "dimension": "Method/材料", "likely_cause": "蚀刻不净或干膜显影不良导致线路残铜/断线", "evidence_level": "E3", "note": "工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核，不作为定论", "methodology": "8D / FMEA / SPC"}, {"defect": "阻抗超差", "process": "电测", "dimension": "Method/设计", "likely_cause": "层叠介质厚度与线宽/铜厚匹配偏差", "evidence_level": "E3", "note": "工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核，不作为定论", "methodology": "8D / FMEA / SPC"}, {"defect": "蚀刻不净", "process": "蚀刻", "dimension": "Material/参数", "likely_cause": "蚀刻液浓度/温度不足或线速过快", "evidence_level": "E3", "note": "工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核，不作为定论", "methodology": "8D / FMEA / SPC"}], "row_count": 4, "narrative": "检索到 3 条工艺知识片段，给出 4 个候选根因；均为 E3 工程经验规则，须结合现场 4M1E 实测数据与 8D 复核，不作为定论。", "evidence_level": "E3", "evidence_note": "经验规则/候选原因，未经独立验证，需人工复核", "sources": [{"type": "knowledge", "ref": "ontology/DEFECT_4M1E", "note": "缺陷 开路/短路 的 4M1E 归因（E3）"}, {"type": "knowledge", "ref": "ERPNext/Quality Inspection", "note": "质检记录与缺陷代码（E1）"}, {"type": "knowledge", "ref": "ontology/DEFECT_4M1E", "note": "缺陷 板翘 的 4M1E 归因（E3）"}, {"type": "ontology", "ref": "ontology/DEFECT_4M1E", "note": "4M1E 经验映射，E3"}], "degraded": false, "degraded_reason": ""}], "evidence_levels": ["E1", "E1", "E2", "E3"], "sources": [{"type": "erp_doctype", "ref": "ERPNext/Work Order", "note": "经 Frappe REST 只读同步，副本视图 work_order"}, {"type": "sql", "ref": "SELECT name, production_item, planned_start_date, expected_delivery_date, status FROM work_order WHERE expected_delivery_date < planned_start_date AND expected_delivery_date IS NOT NULL AND planned_start_date IS NOT NULL LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT name, item_code, status, report_date, remarks FROM quality_inspection WHERE status = 'Rejected' LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "sql", "ref": "SELECT remarks, COUNT(name) AS cnt FROM quality_inspection WHERE remarks IS NOT NULL GROUP BY remarks LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "knowledge", "ref": "ontology/DEFECT_4M1E", "note": "缺陷 开路/短路 的 4M1E 归因（E3）"}, {"type": "knowledge", "ref": "ERPNext/Quality Inspection", "note": "质检记录与缺陷代码（E1）"}, {"type": "ontology", "ref": "ontology/DEFECT_4M1E", "note": "4M1E 经验映射，E3"}], "degraded": false, "degraded_reasons": []}, "sources": [{"type": "erp_doctype", "ref": "ERPNext/Work Order", "note": "经 Frappe REST 只读同步，副本视图 work_order"}, {"type": "sql", "ref": "SELECT name, production_item, planned_start_date, expected_delivery_date, status FROM work_order WHERE expected_delivery_date < planned_start_date AND expected_delivery_date IS NOT NULL AND planned_start_date IS NOT NULL LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "erp_doctype", "ref": "ERPNext/Quality Inspection", "note": "经 Frappe REST 只读同步，副本视图 quality_inspection"}, {"type": "sql", "ref": "SELECT name, item_code, status, report_date, remarks FROM quality_inspection WHERE status = 'Rejected' LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "sql", "ref": "SELECT remarks, COUNT(name) AS cnt FROM quality_inspection WHERE remarks IS NOT NULL GROUP BY remarks LIMIT 50", "note": "只读副本执行；LIMIT 50；同步于 2026-12-18T03:15:06+00:00"}, {"type": "knowledge", "ref": "ontology/DEFECT_4M1E", "note": "缺陷 开路/短路 的 4M1E 归因（E3）"}, {"type": "knowledge", "ref": "ERPNext/Quality Inspection", "note": "质检记录与缺陷代码（E1）"}, {"type": "ontology", "ref": "ontology/DEFECT_4M1E", "note": "4M1E 经验映射，E3"}], "evidence_level": "E2", "degraded": false, "degraded_reason": "", "trace": [{"step": "route", "intent": "report", "tool": "generate_report", "matched": "出一份异常归因报告"}, {"step": "tool", "tool": "generate_report", "ok": true, "elapsed_ms": 4.26}], "llm": {"enabled": true, "narrated": true, "model": "qwen4-max", "status": "ok", "elapsed_ms": 3159.36}}, "查一下逾期订单": {"message": "以 2026-12-18 为基准日，交货日期已过且状态非取消/完成的销售订单共 2 条，交货日期均为 2026-12-15，状态均为 To Deliver and Bill。分别为 SAL-ORD-2026-00006（义乌明辉贸易，6000 数量，金额 276000.00 HKD）和 SAL-ORD-2026-00007（华芯通信设备，5000 数量，金额 23000", "intent": "ask", "tool": "ask_data", "role": "Manager", "data": {"question": "查一下逾期订单", "intent": "llm", "description": "以基准日2026-12-18为界，列出交货日期已过且状态非取消/完成的逾期销售订单明细，按交货日期升序取前200条。", "sql": "SELECT name, customer, transaction_date, delivery_date, status, grand_total, total_qty, currency FROM sales_order WHERE delivery_date < :as_of AND status NOT IN ('Cancelled','Completed') ORDER BY delivery_date LIMIT 200", "params": {"as_of": "2026-12-18"}, "columns": ["name", "customer", "transaction_date", "delivery_date", "status", "grand_total", "total_qty", "currency"], "rows": [{"name": "SAL-ORD-2026-00006", "customer": "义乌明辉贸易", "transaction_date": "2026-11-15", "delivery_date": "2026-12-15", "status": "To Deliver and Bill", "grand_total": 276000.0, "total_qty": 6000.0, "currency": "HKD"}, {"name": "SAL-ORD-2026-00007", "customer": "华芯通信设备", "transaction_date": "2026-09-01", "delivery_date": "2026-12-15", "status": "To Deliver and Bill", "grand_total": 230000.0, "total_qty": 5000.0, "currency": "HKD"}], "row_count": 2, "narrative": "按「以基准日2026-12-18为界，列出交货日期已过且状态非取消/完成的逾期销售订单明细，按交货日期升序取前200条。」查得 2 行（基准日 2026-12-18）；首行 name=SAL-ORD-2026-00006、customer=义乌明辉贸易、status=To Deliver and Bill。完整明细见 rows，可按单据号回查 ERP。", "evidence_level": "E1", "evidence_note": "直接查数：明细行可在 ERP 界面按单据号逐条回查", "sources": [{"type": "erp_doctype", "ref": "ERPNext/Sales Order", "note": "经 Frappe REST 只读同步，副本视图 sales_order"}, {"type": "sql", "ref": "SELECT name, customer, transaction_date, delivery_date, status, grand_total, total_qty, currency FROM sales_order WHERE delivery_date < :as_of AND status NOT IN ('Cancelled','Completed') ORDER BY delivery_date LIMIT 200", "note": "只读副本执行；LIMIT 200；同步于 2026-12-18T03:15:06+00:00"}], "degraded": false, "degraded_reason": "", "role": "Manager", "synced_at": "2026-12-18T03:15:06+00:00"}, "sources": [{"type": "erp_doctype", "ref": "ERPNext/Sales Order", "note": "经 Frappe REST 只读同步，副本视图 sales_order"}, {"type": "sql", "ref": "SELECT name, customer, transaction_date, delivery_date, status, grand_total, total_qty, currency FROM sales_order WHERE delivery_date < :as_of AND status NOT IN ('Cancelled','Completed') ORDER BY delivery_date LIMIT 200", "note": "只读副本执行；LIMIT 200；同步于 2026-12-18T03:15:06+00:00"}], "evidence_level": "E1", "degraded": false, "degraded_reason": "", "trace": [{"step": "route", "intent": "ask", "tool": "ask_data", "matched": "查一下逾期订单"}, {"step": "tool", "tool": "ask_data", "ok": true, "elapsed_ms": 3356.72}], "llm": {"enabled": true, "narrated": true, "model": "qwen4-max", "status": "ok", "elapsed_ms": 3208.18}}, "孔偏缺陷为什么发生": {"message": "按工程经验规则（证据等级 E3，来源 ontology/DEFECT_4M1E），缺陷「孔偏」多发生在钻孔工序，主因维度为 Machine/设备，常见原因是钻针磨损、定位 PIN 偏移或叠板对位偏差。同批证据中另有「板翘」一条，", "intent": "attribution", "tool": "attribute_defect", "role": "Manager", "data": {"attribution": {"defect": "孔偏", "process": "钻孔", "dimension": "Machine/设备", "likely_cause": "钻针磨损、定位 PIN 偏移或叠板对位偏差", "evidence_level": "E3", "note": "工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核，不作为定论", "methodology": "8D / FMEA / SPC"}, "evidence": [{"id": "k_defect_孔偏", "title": "缺陷 孔偏 的 4M1E 归因", "source_type": "engineering_rule", "source_ref": "ontology/DEFECT_4M1E", "evidence_level": "E3", "score": 8.1773, "snippet": "缺陷「孔偏」常发生在「钻孔」工序，主因维度 Machine/设备；常见原因：钻针磨损、定位 PIN 偏移或叠板对位偏差。此为工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核。"}, {"id": "k_defect_板翘", "title": "缺陷 板翘 的 4M1E 归因", "source_type": "engineering_rule", "source_ref": "ontology/DEFECT_4M1E", "evidence_level": "E3", "score": 4.8346, "snippet": "缺陷「板翘」常发生在「成型」工序，主因维度 Material/环境；常见原因：层压应力不均或板材吸湿。此为工程经验规则，须结合现场 4M1E 实测数据与 8D/FMEA 复核。"}]}, "sources": [{"type": "ontology", "ref": "ontology/DEFECT_4M1E", "note": "E3 经验规则"}, {"type": "knowledge", "ref": "ontology/DEFECT_4M1E", "note": "缺陷 孔偏 的 4M1E 归因"}, {"type": "knowledge", "ref": "ontology/DEFECT_4M1E", "note": "缺陷 板翘 的 4M1E 归因"}], "evidence_level": "E3", "degraded": false, "degraded_reason": "", "trace": [{"step": "route", "intent": "attribution", "tool": "attribute_defect", "matched": "孔偏缺陷为什么发生"}, {"step": "tool", "tool": "attribute_defect", "ok": true, "elapsed_ms": 0.13}], "llm": {"enabled": true, "narrated": true, "model": "qwen4-max", "status": "ok", "elapsed_ms": 3317.59}}, "你能做什么": {"message": "The data given is capability metadata, not business facts. The instruction: write 2-3 sentences conclusion based only on verified data, no fabrication. Data is about tools/intents/reports/role. Is it \"不足以成句\"? It's sufficient to describe capabilities. But the module is \"结论复述\" for business queries. The data contains no business facts (no orders, amounts). Hmm. We can restate the capability facts plainly: 当前可用工具5项、意图24项... counting intents: let's count.\n\nintents: overdue_orders, overdue_amount, upcoming_delivery, customer_revenue, top_orders, order_total_sum, order_status, customer_orders, customer_list, wo_status, wo_inversion, wo_not_started, wo_by_sales_order, quality_reject, defect_codes, quality_overview, quality_sample, bom_list, bom_with_ops, operation_list, item_list, price_list, warehouse_list, stock_entry_list = count: 1 overdue_orders,2 overdue_amount,3 upcoming_delivery,4 customer_revenue,5 top_orders,", "intent": "capabilities", "tool": "list_capabilities", "role": "Manager", "data": {"tools": ["ask_data", "generate_report", "search_knowledge", "attribute_defect", "list_capabilities"], "intents": ["overdue_orders", "overdue_amount", "upcoming_delivery", "customer_revenue", "top_orders", "order_total_sum", "order_status", "customer_orders", "customer_list", "wo_status", "wo_inversion", "wo_not_started", "wo_by_sales_order", "quality_reject", "defect_codes", "quality_overview", "quality_sample", "bom_list", "bom_with_ops", "operation_list", "item_list", "price_list", "warehouse_list", "stock_entry_list"], "qa_cases": 26, "reports": ["delivery_risk", "quality_yield", "cost", "wip", "anomaly"], "role": "Manager"}, "sources": [], "evidence_level": "E1", "degraded": false, "degraded_reason": "", "trace": [{"step": "route", "intent": "capabilities", "tool": "list_capabilities", "matched": "你能做什么"}, {"step": "tool", "tool": "list_capabilities", "ok": true, "elapsed_ms": 0.05}], "llm": {"enabled": true, "narrated": true, "model": "qwen4-max", "status": "ok", "elapsed_ms": 3466.4}}}, "drafts": [{"draft_id": "DR-AFT-0001", "doctype": "Work Order", "name": "MFG-WO-2026-00009", "patch": {"status": "Completed"}, "reason": "端到端演示", "created_by": "Manager", "created_at": "2026-12-18T03:25:23+00:00", "status": "approved", "approved_by": "reviewer", "approved_at": "2026-12-18T03:25:23+00:00", "applied_at": "", "apply_result": "BLOCKED: 写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP", "audit": [{"at": "2026-12-18T03:25:23+00:00", "action": "create", "actor": "Manager", "detail": "Work Order/MFG-WO-2026-00009 patch={'status': 'Completed'}"}, {"at": "2026-12-18T03:25:23+00:00", "action": "approve", "actor": "reviewer", "detail": ""}, {"at": "2026-12-18T03:25:23+00:00", "action": "apply_blocked", "actor": "reviewer", "detail": "写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP"}, {"at": "2026-12-18T03:29:44+00:00", "action": "apply_blocked", "actor": "reviewer", "detail": "写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP"}]}, {"draft_id": "DR-AFT-0002", "doctype": "Work Order", "name": "MFG-WO-2026-00009", "patch": {"status": "Completed"}, "reason": "端到端演示", "created_by": "Manager", "created_at": "2026-12-18T03:29:44+00:00", "status": "pending", "approved_by": "", "approved_at": "", "applied_at": "", "apply_result": "", "audit": [{"at": "2026-12-18T03:29:44+00:00", "action": "create", "actor": "Manager", "detail": "Work Order/MFG-WO-2026-00009 patch={'status': 'Completed'}"}]}, {"draft_id": "DR-AFT-0003", "doctype": "Work Order", "name": "MFG-WO-2026-00009", "patch": {"status": "Completed"}, "reason": "端到端演示", "created_by": "Manager", "created_at": "2026-12-18T03:30:22+00:00", "status": "approved", "approved_by": "reviewer", "approved_at": "2026-12-18T03:30:22+00:00", "applied_at": "", "apply_result": "BLOCKED: 写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP", "audit": [{"at": "2026-12-18T03:30:22+00:00", "action": "create", "actor": "Manager", "detail": "Work Order/MFG-WO-2026-00009 patch={'status': 'Completed'}"}, {"at": "2026-12-18T03:30:22+00:00", "action": "approve", "actor": "reviewer", "detail": ""}, {"at": "2026-12-18T03:30:22+00:00", "action": "apply_blocked", "actor": "reviewer", "detail": "写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP"}]}, {"draft_id": "DR-AFT-0004", "doctype": "Work Order", "name": "MFG-WO-2026-00009", "patch": {"status": "Completed"}, "reason": "端到端演示", "created_by": "Manager", "created_at": "2026-12-18T03:38:00+00:00", "status": "approved", "approved_by": "reviewer", "approved_at": "2026-12-18T03:38:01+00:00", "applied_at": "", "apply_result": "BLOCKED: 写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP", "audit": [{"at": "2026-12-18T03:38:00+00:00", "action": "create", "actor": "Manager", "detail": "Work Order/MFG-WO-2026-00009 patch={'status': 'Completed'}"}, {"at": "2026-12-18T03:38:01+00:00", "action": "approve", "actor": "reviewer", "detail": ""}, {"at": "2026-12-18T03:38:01+00:00", "action": "apply_blocked", "actor": "reviewer", "detail": "写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP"}]}, {"draft_id": "DR-AFT-0005", "doctype": "Work Order", "name": "MFG-WO-2026-00009", "patch": {"status": "Completed"}, "reason": "端到端演示", "created_by": "Manager", "created_at": "2026-12-18T04:47:44+00:00", "status": "approved", "approved_by": "reviewer", "approved_at": "2026-12-18T04:47:44+00:00", "applied_at": "", "apply_result": "BLOCKED: 写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP", "audit": [{"at": "2026-12-18T04:47:44+00:00", "action": "create", "actor": "Manager", "detail": "Work Order/MFG-WO-2026-00009 patch={'status': 'Completed'}"}, {"at": "2026-12-18T04:47:44+00:00", "action": "approve", "actor": "reviewer", "detail": ""}, {"at": "2026-12-18T04:47:44+00:00", "action": "apply_blocked", "actor": "reviewer", "detail": "写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP"}]}, {"draft_id": "DR-AFT-0006", "doctype": "Work Order", "name": "MFG-WO-2026-00009", "patch": {"status": "Completed"}, "reason": "端到端演示", "created_by": "Manager", "created_at": "2026-12-18T04:52:13+00:00", "status": "approved", "approved_by": "reviewer", "approved_at": "2026-12-18T04:52:13+00:00", "applied_at": "", "apply_result": "BLOCKED: 写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP", "audit": [{"at": "2026-12-18T04:52:13+00:00", "action": "create", "actor": "Manager", "detail": "Work Order/MFG-WO-2026-00009 patch={'status': 'Completed'}"}, {"at": "2026-12-18T04:52:13+00:00", "action": "approve", "actor": "reviewer", "detail": ""}, {"at": "2026-12-18T04:52:13+00:00", "action": "apply_blocked", "actor": "reviewer", "detail": "写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP"}]}, {"draft_id": "DR-AFT-0007", "doctype": "Work Order", "name": "MFG-WO-2026-00009", "patch": {"status": "Completed"}, "reason": "端到端演示", "created_by": "Manager", "created_at": "2026-12-18T05:07:32+00:00", "status": "approved", "approved_by": "reviewer", "approved_at": "2026-12-18T05:07:32+00:00", "applied_at": "", "apply_result": "BLOCKED: 写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP", "audit": [{"at": "2026-12-18T05:07:32+00:00", "action": "create", "actor": "Manager", "detail": "Work Order/MFG-WO-2026-00009 patch={'status': 'Completed'}"}, {"at": "2026-12-18T05:07:32+00:00", "action": "approve", "actor": "reviewer", "detail": ""}, {"at": "2026-12-18T05:07:32+00:00", "action": "apply_blocked", "actor": "reviewer", "detail": "写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP"}]}, {"draft_id": "DR-AFT-0008", "doctype": "Work Order", "name": "MFG-WO-2026-00009", "patch": {"status": "Completed"}, "reason": "端到端演示", "created_by": "Manager", "created_at": "2026-12-18T05:10:54+00:00", "status": "approved", "approved_by": "reviewer", "approved_at": "2026-12-18T05:10:54+00:00", "applied_at": "", "apply_result": "BLOCKED: 写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP", "audit": [{"at": "2026-12-18T05:10:54+00:00", "action": "create", "actor": "Manager", "detail": "Work Order/MFG-WO-2026-00009 patch={'status': 'Completed'}"}, {"at": "2026-12-18T05:10:54+00:00", "action": "approve", "actor": "reviewer", "detail": ""}, {"at": "2026-12-18T05:10:54+00:00", "action": "apply_blocked", "actor": "reviewer", "detail": "写回总开关 ERP_AI_ALLOW_WRITEBACK=false；草稿仅生成与审批，不落到 ERP"}]}]};
+const S = {
+  mode:'DEMO', role:'demo-manager', view:'ask',
+  ask: SNAPSHOT.ask || {}, reports: SNAPSHOT.reports || {},
+  knowledge: SNAPSHOT.knowledge || {}, chat: SNAPSHOT.chat || {},
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tag = lv => `<span class="tag ${String(lv||'').toLowerCase()}">${esc(lv||'')}</span>`;
+const nf = new Intl.NumberFormat('zh-CN');
+const VIEWS = ['ask','report','agent','knowledge','sync','draft'];
+
+/* 产线总览仪表：全部取自真实快照，不编造数字 */
+function renderHero(){
+  const h=SNAPSHOT.health||{}, c=SNAPSHOT.capabilities||{}, sy=SNAPSHOT.sync||{};
+  const set=(id,v)=>{ const e=$(id); if(e) e.textContent=(v==null||v==='')?'—':v; };
+  set('heroIntents',(c.intents||[]).length||null);
+  set('heroTools',(c.tools||[]).length||null);
+  set('heroKb',c.knowledge_docs);
+  set('heroRows',h.rows_total!=null?nf.format(h.rows_total):null);
+  set('heroMode',S.mode);
+  set('heroLink','ERPNext v16.63.0');
+  set('heroRo','ON');
+  set('heroWb',h.writeback_enabled?'ON':'OFF');
+  set('heroAsOf',h.as_of);
+  set('heroCons',(sy.consistent||h.consistent)?'OK':'FAIL');
+  const L=c.llm||{};
+  set('heroLlm', L.model ? `${L.model} / ${L.compiler==='LLMCompiler'?'LLM':'RULE'}` : 'OFF');
+  const hl=$('heroLlm'); if(hl) hl.className=L.enabled?'v-ok':'v-off';
+  set('heroStamp',(SNAPSHOT.generated_at||'').replace('T',' ').replace('+00:00',' UTC'));
+  const led=$('heroLed'); if(led) led.className='led '+(S.mode==='LIVE'?'ok':'warn');
+}
+
+/* 启动：探测 API，可达则 LIVE，否则用内嵌快照离线演示 */
+async function boot(){
+  try{
+    const r = await fetch('/api/health',{timeout:1500});
+    // 正面证据：必须真的拿到中台健康 JSON，避免静态服务器把 HTML 回退当成中台
+    if(r.ok){
+      const h = await r.json();
+      if(h && h.status==='ok') S.mode='LIVE';
+    }
+  }catch(e){ S.mode='DEMO'; }
+  $('modeBadge').className = 'badge '+(S.mode==='LIVE'?'live':'demo');
+  $('modeBadge').innerHTML = (S.mode==='LIVE'?'<span class="led" style="color:var(--ok)"></span>LIVE · 已连接中台':'<span class="led" style="color:var(--signal)"></span>DEMO · 离线快照');
+  $('foot').textContent = `CU-TRACE 铜蚀刻控制台 · ${S.mode==='LIVE'?'实时调用 127.0.0.1:8787':'内嵌真实数据快照 '+esc(SNAPSHOT.generated_at||'')} · 快照来源：ERPNext v16.63.0 · 只读副本 / 服务端越权判定 · 作者：袁云佳`;
+  renderHero(); buildChips(); buildReportCards(); renderSync(); renderDrafts();
+  const q = new URLSearchParams(location.search).get('v');
+  if(q && VIEWS.includes(q)) showView(q,false);
+  doAsk('查一下逾期订单'); seedChat();
+}
+
+async function api(path, opts={}){
+  const h = {'X-App-Token':S.role};
+  if(opts.body) h['Content-Type']='application/json';
+  const r = await fetch(path,{method:opts.method||'GET',headers:h,
+    body:opts.body?JSON.stringify(opts.body):undefined});
+  let d={}; try{d=await r.json()}catch(e){}
+  return {status:r.status,data:d};
+}
+function demoAsk(q){
+  if(q in S.ask) return {status:200,data:S.ask[q]};
+  // 离线演示越权边界：销售问工单返回服务端 403 快照
+  if(S.role==='demo-sales' && /工单|WIP|BOM|质检|缺陷/.test(q))
+    return {status:403,data:SNAPSHOT.ask_denied||{detail:'数据范围拒绝（服务端判定）',type:'data_scope_denied'}};
+  return {status:200,data:S.ask['查一下逾期订单']||{}};
+}
+
+/* 导航：tab 语义 + URL 反映视图状态 + 方向键支持 */
+function showView(v, syncUrl=true){
+  if(!VIEWS.includes(v)) return;
+  S.view=v;
+  document.querySelectorAll('.nav').forEach(n=>{
+    const on=n.dataset.v===v;
+    n.classList.toggle('on',on); n.setAttribute('aria-selected',on?'true':'false'); n.tabIndex=on?0:-1;
+  });
+  document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));
+  if(syncUrl){ try{ history.replaceState(null,'','?v='+v); }catch(e){} }
+}
+document.querySelectorAll('.nav').forEach(n=>{
+  n.addEventListener('click',()=>showView(n.dataset.v));
+  n.addEventListener('keydown',e=>{
+    const i=VIEWS.indexOf(n.dataset.v);
+    let j=-1;
+    if(e.key==='ArrowDown'||e.key==='ArrowRight') j=(i+1)%VIEWS.length;
+    if(e.key==='ArrowUp'||e.key==='ArrowLeft') j=(i-1+VIEWS.length)%VIEWS.length;
+    if(e.key==='Home') j=0;
+    if(e.key==='End') j=VIEWS.length-1;
+    if(j>=0){ e.preventDefault(); showView(VIEWS[j]); $('tab-'+VIEWS[j]).focus(); }
+  });
+});
+function onRole(){ S.role=$('roleSel').value; }
+
+/* 问数 */
+const ASK_CHIPS=['查一下逾期订单','客户销售额排行','工单状态统计','有哪些交期倒挂的异常工单','质检不良记录','缺陷代码分布','BOM 层叠结构','钻孔蚀刻阻焊工序链','物料单价报价'];
+function buildChips(){
+  $('askChips').innerHTML=ASK_CHIPS.map(q=>`<button type="button" class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('');
+  $('askChips').querySelectorAll('.chip').forEach(c=>c.addEventListener('click',()=>doAsk(c.dataset.q)));
+}
+async function doAsk(q){
+  q = q || $('askInput').value.trim(); if(!q) return;
+  $('askInput').value=q; $('askOut').innerHTML='<div class="spin">查询中…</div>';
+  const btn=$('askBtn'); btn.disabled=true; btn.textContent='查询中…';
+  let r;
+  try{ r = S.mode==='LIVE' ? await api('/api/ask',{method:'POST',body:{question:q}}) : demoAsk(q); }
+  catch(e){ r={status:-1,data:{detail:'无法连接中台，请确认服务已启动或刷新以使用离线快照。'}}; }
+  btn.disabled=false; btn.textContent='查询';
+  renderAsk(r,q);
+}
+function renderAsk(r,q){
+  const o=$('askOut');
+  if(r.status!==200){
+    o.innerHTML=`<div class="card"><span class="tag warn">HTTP ${r.status}</span>
+      <div class="answer" style="border-color:var(--danger)">${esc(r.data.detail||r.data.raw||'请求被拒绝')}</div>
+      <p class="hint">403 是业务结果而非故障：数据范围由服务端 guard → sql_guard 判定，不以"服务暂时不可用"兜底。可切换角色或改问本角色可见的数据。</p></div>`;
+    return;
+  }
+  const d=r.data; const rows=d.rows||[];
+  const cols=d.columns||(rows[0]?Object.keys(rows[0]):[]);
+  o.innerHTML=`
+   <div class="card">
+     <h3>${esc(d.description||q)} ${tag(d.evidence_level)} ${d.degraded?'<span class="tag warn">降级</span>':''}</h3>
+     <div class="meta"><span class="tag">intent: ${esc(d.intent)}</span><span class="tag">${d.row_count} 行</span><span class="tag">role: ${esc(d.role)}</span><span class="tag">${esc(d.evidence_note||'')}</span></div>
+     <div class="answer">${esc(d.narrative||'')}</div>
+     ${d.degraded?`<div class="degrade">降级提示：${esc(d.degraded_reason)}</div>`:''}
+     <div class="tblwrap" style="margin-bottom:14px"><table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>
+       <tbody>${rows.slice(0,20).map(x=>`<tr>${cols.map(c=>`<td>${esc(x[c])}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="9">无记录</td></tr>'}</tbody></table></div>
+     <h3 style="font-size:12px">可回查 SQL</h3><div class="sql">${esc(d.sql||'')}</div>
+     <h3 style="font-size:12px;margin-top:14px">来源引用</h3>
+     ${(d.sources||[]).map(x=>`<div class="srcline"><span>${esc(x.type)}</span> · ${esc(x.ref)} — ${esc(x.note||'')}</div>`).join('')}
+   </div>`;
+}
+
+/* 报告 */
+const REPORT_META={delivery_risk:['交期风险报告','逾期订单 · 逾期金额 · 交期倒挂 · 待交付'],quality_yield:['良率与品质报告','判定分布 · 不良记录 · 缺陷代码 · 抽样量'],cost:['成本与报价报告','订单总额 · 物料单价 · 高价值订单 · 客户排行'],wip:['在制品与工单报告','工单状态 · 未开工 · 交期倒挂 · BOM'],anomaly:['异常归因报告','异常样本 · 不良记录 · 4M1E 候选根因']};
+function buildReportCards(){
+  $('reportCards').innerHTML=Object.keys(REPORT_META).map(k=>`<button type="button" class="rcard" data-kind="${esc(k)}">
+    <div class="k">${esc(k)}</div><div class="t">${esc(REPORT_META[k][0])}</div><div class="d">${esc(REPORT_META[k][1])}</div></button>`).join('');
+  $('reportCards').querySelectorAll('.rcard').forEach(c=>c.addEventListener('click',()=>doReport(c.dataset.kind)));
+}
+async function doReport(kind){
+  $('reportOut').innerHTML='<div class="spin">生成中…</div>';
+  let r;
+  try{ r = S.mode==='LIVE'? await api('/api/reports/'+kind) : {status:200,data:S.reports[kind]||{}}; }
+  catch(e){ r={status:-1,data:{detail:'无法连接中台，请确认服务已启动或刷新以使用离线快照。'}}; }
+  const d=r.data;
+  if(!d.sections){$('reportOut').innerHTML=`<div class="card">${esc(d.detail||'无数据')}</div>`;return;}
+  $('reportOut').innerHTML=`<div class="card">
+    <h3>《${esc(d.title)}》 ${d.degraded?'<span class="tag warn">含降级段落</span>':''}</h3>
+    <div class="meta"><span class="tag">as_of ${esc(d.as_of)}</span><span class="tag">role ${esc(d.role)}</span><span class="tag">${(d.evidence_levels||[]).join(' / ')}</span></div>
+    <div class="answer">${esc(d.summary)}</div>
+    ${d.degraded?`<div class="degrade">降级原因：${esc((d.degraded_reasons||[]).join('；'))}</div>`:''}
+    ${(d.sections||[]).map(s=>`<div class="sec">
+      <div class="st">${esc(s.title)} ${tag(s.evidence_level)} <span class="tag">${s.row_count} 行</span> ${s.degraded?'<span class="tag warn">降级</span>':''}</div>
+      <div class="sn">${esc(s.narrative)}</div>
+      ${s.degraded?`<div class="degrade">${esc(s.degraded_reason)}</div>`:''}
+      ${s.sql?`<div class="sql" style="margin-top:8px">${esc(s.sql)}</div>`:''}
+      ${s.rows&&s.rows.length?`<div class="tblwrap" style="margin-top:8px"><table><thead><tr>${Object.keys(s.rows[0]).map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${s.rows.slice(0,6).map(x=>`<tr>${Object.keys(s.rows[0]).map(c=>`<td>${esc(x[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:''}
+      <p class="hint" style="margin-top:8px">${esc(s.evidence_note||'')} · 来源 ${(s.sources||[]).length} 条</p>
+    </div>`).join('')}
+    <h3 style="font-size:12px;margin-top:10px">来源引用汇总</h3>
+    ${(d.sources||[]).slice(0,8).map(x=>`<div class="srcline"><span>${esc(x.type)}</span> · ${esc(x.ref)}</div>`).join('')}
+  </div>`;
+}
+
+/* Agent 对话 */
+const CHAT_CHIPS=['出一份异常归因报告','查一下逾期订单','孔偏缺陷为什么发生','你能做什么'];
+function seedChat(){
+  $('chatChips').innerHTML=CHAT_CHIPS.map(q=>`<button type="button" class="chip" data-m="${esc(q)}">${esc(q)}</button>`).join('');
+  $('chatChips').querySelectorAll('.chip').forEach(c=>c.addEventListener('click',()=>doChat(c.dataset.m)));
+  pushMsg('agent','已连接自研编排层。意图路由 → 受控工具 → 结论，trace 可见；越权判定在服务端。');
+}
+function pushMsg(who,text,trace){
+  const box=$('chatBox');
+  box.innerHTML+=`<div class="msg ${who}"><div class="av" aria-hidden="true">${who==='user'?'U':'A'}</div><div class="bub">${esc(text)}${trace?`<div class="trace">trace: ${esc(trace)}</div>`:''}</div></div>`;
+  box.scrollTop=box.scrollHeight;
+}
+async function doChat(m){
+  m=m||$('chatInput').value.trim(); if(!m)return;
+  $('chatInput').value=''; pushMsg('user',m);
+  let r;
+  try{ r = S.mode==='LIVE'? await api('/api/agent/chat',{method:'POST',body:{message:m}})
+    : {status:200,data:S.chat[m]||S.chat['出一份异常归因报告']||{}}; }
+  catch(e){ r={status:-1,data:{message:'无法连接中台，请确认服务已启动或刷新以使用离线快照。'}}; }
+  const d=r.data;
+  const trace=(d.trace||[]).map(t=>`${t.step}:${t.tool||t.intent||''}${t.ok!==undefined?' ok='+t.ok:''}`).join(' → ');
+  const llmTag = d.llm&&d.llm.narrated ? ` → llm:${d.llm.model||''} narrated`
+    : (d.llm&&d.llm.status==='degraded' ? ` → llm:${d.llm.error_type||'degraded'}` : '');
+  pushMsg('agent',(d.message||'')+(d.degraded?` ｜降级：${d.degraded_reason||''}`:'')+(d.data&&d.data.summary?` ｜ ${d.data.summary}`:''),trace+llmTag);
+}
+
+/* 知识 */
+const KN_CHIPS=['开路短路缺陷 4M1E 归因','PCB 工序链','层叠结构','8D FMEA 方法论'];
+function buildKnChips(){
+  $('knChips').innerHTML=KN_CHIPS.map(q=>`<button type="button" class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('');
+  $('knChips').querySelectorAll('.chip').forEach(c=>c.addEventListener('click',()=>doKn(c.dataset.q)));
+}
+async function doKn(q){
+  q=q||$('knInput').value.trim(); if(!q)return;
+  $('knInput').value=q;
+  let r;
+  try{ r = S.mode==='LIVE'? await api('/api/knowledge/search?q='+encodeURIComponent(q))
+    : {status:200,data:{hits:S.knowledge[q]||S.knowledge['开路短路缺陷 4M1E 归因']||[]}}; }
+  catch(e){ r={status:-1,data:{hits:[]}}; }
+  const hits=r.data.hits||[];
+  $('knOut').innerHTML=`<div class="card"><h3>命中 ${hits.length} 条</h3>
+    ${hits.map(h=>`<div class="sec"><div class="st">${esc(h.title)} ${tag(h.evidence_level)} <span class="tag">score ${h.score}</span></div>
+      <div class="sn">${esc(h.snippet)}</div><p class="hint">source: <span style="color:var(--accent2)">${esc(h.source_ref)}</span> · ${esc(h.source_type)}</p></div>`).join('')||'<p class="hint">无命中</p>'}</div>`;
+}
+/* 对账 */
+function renderSync(){
+  const h=SNAPSHOT.health||{}, sync=SNAPSHOT.sync||{};
+  $('syncKv').innerHTML=[['副本状态',h.status||'-'],['同步表数',sync.tables!=null?sync.tables:h.replica_tables||0],['数据总行数',h.rows_total||0],['对账一致',sync.consistent?'OK':'FAIL'],['写回开关',h.writeback_enabled?'ON':'OFF']]
+    .map(([l,v])=>`<div><div class="l">${l}</div><div class="v">${esc(v)}</div></div>`).join('');
+  const rows=sync.log||[];
+  $('syncTbl').innerHTML=`<thead><tr><th>DocType</th><th>视图</th><th>ERP 接口计数</th><th>副本计数</th><th>一致</th></tr></thead>
+    <tbody>${rows.map(x=>`<tr><td>${esc(x.doctype)}</td><td>${esc(x.view)}</td><td>${x.erp_count}</td><td>${x.replica_count}</td><td style="color:${x.consistent?'var(--ok)':'var(--danger)'}">${x.consistent?'OK':'FAIL'}</td></tr>`).join('')}</tbody>`;
+}
+/* 草稿 */
+function renderDrafts(){
+  $('wbState').textContent=SNAPSHOT.health&&SNAPSHOT.health.writeback_enabled?'开启':'关闭（ERP_AI_ALLOW_WRITEBACK=false）';
+  const ds=SNAPSHOT.drafts||[];
+  $('draftOut').innerHTML=`<div class="card"><h3>草稿与审计日志</h3>
+    ${ds.length?ds.map(d=>`<div class="sec"><div class="st">${esc(d.draft_id)} · ${esc(d.doctype)}/${esc(d.name)} <span class="tag">${esc(d.status)}</span></div>
+      <div class="sn">patch=${esc(JSON.stringify(d.patch))} ｜ created_by=${esc(d.created_by)}</div>
+      ${(d.audit||[]).map(a=>`<div class="srcline">${esc(a.at)} · <span>${esc(a.action)}</span> · ${esc(a.actor)} · ${esc(a.detail||'')}</div>`).join('')}
+    </div>`).join(''):'<p class="hint">暂无草稿</p>'}</div>`;
+}
+function draftDemo(step){
+  const box=$('draftOut');
+  if(step==='create') box.insertAdjacentHTML('afterbegin',`<div class="card"><span class="tag">201</span> 已生成草稿 DR-AFT-0001（pending），创建人 Manager；<b>未写入 ERP</b>。</div>`);
+  if(step==='approve') box.insertAdjacentHTML('afterbegin',`<div class="card"><span class="tag">200</span> reviewer 审批通过（approved）；同人审批会返回 422 职责分离。</div>`);
+  if(step==='apply') box.insertAdjacentHTML('afterbegin',`<div class="card"><span class="tag warn">403 writeback_disabled</span> 写回总开关关闭，草稿保持 approved 并记录 apply_blocked 审计；状态机不会被改成 applied。</div>`);
+}
+buildKnChips();
+boot();
+</script>
+</body>
+</html>

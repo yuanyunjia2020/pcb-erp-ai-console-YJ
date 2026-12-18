@@ -1,0 +1,26 @@
+# PCB/PCBA ERP AI 中台自身编排（不改动 erpnext-* 任何容器）
+# 用法：docker compose up -d --build ；访问 http://127.0.0.1:8787/
+services:
+  erp-ai-middleware:
+    build: .
+    container_name: erp-ai-middleware
+    ports:
+      - "8787:8787"
+    environment:
+      # 通过 host-gateway 访问宿主机上的 ERPNext:8080
+      ERP_BASE_URL: http://host.docker.internal:8080
+      ERP_API_KEY: ${ERP_API_KEY:-}
+      ERP_API_SECRET: ${ERP_API_SECRET:-}
+      ERP_AS_OF: "2026-12-18"
+      APP_TOKENS: "demo-manager:Manager,demo-sales:Sales,demo-quality:Quality,demo-prod:Production"
+      ERP_AI_ALLOW_WRITEBACK: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data:/app/data
+      - ./frontend:/app/frontend
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8787/api/health',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
