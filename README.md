@@ -11,7 +11,8 @@
 [![点击播放完整演示视频 · 4 分 13 秒 / 17 段 / 中文男声讲解](screenshots/00_演示视频封面.jpg)](https://github.com/yuanyunjia2020/pcb-erp-ai-console-YJ/blob/main/demo/CU-TRACE_完整演示_配音.mp4)
 
 > 封面由视频的 4 张真实关键帧拼成。视频为 **LIVE 模式真实调 API** 录制：先讲平台定位与受众，
-> 再逐个模块演示「能做什么」。也可直接 [下载 MP4](demo/CU-TRACE_完整演示_配音.mp4)
+> 再逐个模块演示「能做什么」。点封面进 GitHub 视频页后可用「View raw」在线播放，
+> 也可 [直接打开 / 下载 MP4](https://github.com/yuanyunjia2020/pcb-erp-ai-console-YJ/raw/main/demo/CU-TRACE_完整演示_配音.mp4)，
 > 或查看 [解说稿](docs/16_演示视频解说稿.md)。
 
 **界面总览 · CU-TRACE 铜蚀刻控制台**
